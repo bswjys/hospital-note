@@ -15,8 +15,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SIZE = 1024
 
 JOBS = [
-    ("icon.svg", [(512, "icon-512.png"), (192, "icon-192.png"), (180, "apple-touch-icon.png")]),
-    ("icon-maskable.svg", [(512, "icon-maskable-512.png")]),
+    ("icon.svg", [(512, "icon-512.png"), (192, "icon-192.png")]),
+    # 아이폰 홈 화면 아이콘은 투명 모서리가 검게 보이지 않도록 꽉 찬 배경으로 만든다
+    ("icon-maskable.svg", [(512, "icon-maskable-512.png"), (180, "apple-touch-icon.png")]),
 ]
 
 
