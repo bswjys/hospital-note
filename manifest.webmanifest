@@ -1,0 +1,16 @@
+{
+  "name": "병원노트 · 진료비·사용가능액",
+  "short_name": "병원노트",
+  "description": "병원 진료비를 기록하고 바우처·선결제 사용가능액 잔액을 자동으로 계산해 드려요.",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F2F4F6",
+  "theme_color": "#F2F4F6",
+  "icons": [
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

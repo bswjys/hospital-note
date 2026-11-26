@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>병원노트 · 진료비·사용가능액 관리</title>
+<meta name="description" content="병원 진료비를 기록하고, 바우처·선결제 사용가능액 잔액을 자동으로 계산해 드려요. 실비 청구와 다음 예약도 한눈에.">
+<meta name="theme-color" content="#F2F4F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="병원노트">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="stylesheet" href="./styles.css?v=1">
+</head>
+<body>
+<div class="app" id="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="brand-mark" src="./icon.svg" alt="" width="40" height="40">
+      <div class="brand-copy">
+        <p class="brand-sub">진료비 · 사용가능액</p>
+        <h1 class="brand-title">병원노트</h1>
+      </div>
+    </div>
+    <button type="button" class="icon-btn" id="moreBtn" aria-label="백업·복원 열기" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle cx="5" cy="12" r="1.9" fill="currentColor"/>
+        <circle cx="12" cy="12" r="1.9" fill="currentColor"/>
+        <circle cx="19" cy="12" r="1.9" fill="currentColor"/>
+      </svg>
+    </button>
+  </header>
+
+  <div class="layout">
+    <aside class="side">
+
+      <!-- ── 병원 사용가능액 ───────────────────────── -->
+      <section class="card pool-card" id="poolCard" aria-label="병원 사용가능액">
+        <div class="pool-head">
+          <p class="card-eyebrow">병원 사용가능액</p>
+          <button type="button" class="mini-btn" id="chargeBtn">＋ 금액 추가</button>
+        </div>
+
+        <div class="pool-tabs" id="poolTabs" role="tablist" aria-label="사용가능액 선택"></div>
+
+        <div class="pool-empty" id="poolEmpty" hidden>
+          <div class="pool-empty-art" aria-hidden="true">🎫</div>
+          <p class="pool-empty-title">아직 사용가능액이 없어요</p>
+          <p class="pool-empty-desc">바우처·선결제·지원금을 등록하면<br>진료비를 기록할 때 잔액이 자동으로 줄어요.</p>
+          <button type="button" class="btn primary" id="poolEmptyAdd">사용가능액 등록</button>
+        </div>
+
+        <div class="pool-body" id="poolBody" hidden>
+          <p class="pool-remain" id="poolRemain">0원</p>
+          <p class="pool-remain-label">남은 금액</p>
+          <div class="bar" role="progressbar" aria-label="남은 금액 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poolBarWrap">
+            <span class="bar-fill" id="poolBar"></span>
+          </div>
+          <div class="pool-figures">
+            <div class="figure">
+              <span>총 사용가능액</span>
+              <strong id="poolTotal">0원</strong>
+            </div>
+            <div class="figure">
+              <span>사용한 금액</span>
+              <strong id="poolSpent">0원</strong>
+            </div>
+          </div>
+          <p class="pool-warn" id="poolWarn" hidden></p>
+
+          <button type="button" class="history-toggle" id="historyToggle" aria-expanded="false">
+            <span>충전·사용 내역</span>
+            <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <ul class="history-list" id="poolHistory" hidden></ul>
+          <div class="pool-links" id="poolLinks" hidden>
+            <button type="button" id="poolEdit">이름·처음 금액 수정</button>
+            <span aria-hidden="true">·</span>
+            <button type="button" id="poolDelete">이 사용가능액 삭제</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 다음 예약 ───────────────────────── -->
+      <button type="button" class="next-card" id="nextCard" hidden aria-label="다음 병원 예약 보기">
+        <span class="next-badge" id="nextDday">D-3</span>
+        <span class="next-copy">
+          <span class="next-eyebrow">다음 병원 예약</span>
+          <strong id="nextTitle">일산차병원</strong>
+          <small id="nextMeta">12. 3. (목) 10:30 · 아내</small>
+        </span>
+        <svg class="next-chev" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+
+      <!-- ── 전체 요약 ───────────────────────── -->
+      <section class="card summary" aria-label="전체 요약">
+        <p class="card-eyebrow">전체 요약</p>
+        <div class="summary-grid">
+          <div class="sum-cell">
+            <span>남은 사용가능액</span>
+            <strong class="sum-blue" id="sumRemain">0원</strong>
+          </div>
+          <div class="sum-cell">
+            <span>총 충전액</span>
+            <strong id="sumTotal">0원</strong>
+          </div>
+          <div class="sum-cell">
+            <span>일회성 지출</span>
+            <strong id="sumOneoff">0원</strong>
+          </div>
+          <button type="button" class="sum-cell sum-btn" id="sumUnclaimedBtn" aria-label="실비 미청구 기록만 보기">
+            <span>실비 미청구</span>
+            <strong class="sum-warn" id="sumUnclaimed">0건</strong>
+          </button>
+        </div>
+      </section>
+    </aside>
+
+    <main class="main">
+      <div class="filters">
+        <div class="search">
+          <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+            <circle cx="10.6" cy="10.6" r="6.6" fill="none" stroke="currentColor" stroke-width="2"/>
+            <path d="M15.6 15.6 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          <input type="search" id="searchInput" placeholder="병원명 · 진료 항목 · 메모 검색" autocomplete="off" enterkeyhint="search" aria-label="검색">
+          <button type="button" class="search-clear" id="searchClear" aria-label="검색 지우기" hidden>×</button>
+        </div>
+
+        <div class="filter-row">
+          <div class="seg seg-sm" id="targetFilters" role="tablist" aria-label="진료 대상 필터">
+            <button type="button" role="tab" data-target="all" aria-selected="true">전체</button>
+            <button type="button" role="tab" data-target="me" aria-selected="false">나</button>
+            <button type="button" role="tab" data-target="wife" aria-selected="false">아내</button>
+          </div>
+          <p class="list-count" id="listCount">전체 0건</p>
+        </div>
+
+        <div class="chip-row modes" id="modeFilters" role="tablist" aria-label="기록 구분 필터">
+          <button type="button" role="tab" data-mode="all" aria-selected="true">전체</button>
+          <button type="button" role="tab" data-mode="pool" aria-selected="false">사용가능액 차감</button>
+          <button type="button" role="tab" data-mode="oneoff" aria-selected="false">일회성</button>
+          <button type="button" role="tab" data-mode="unclaimed" aria-selected="false">실비 미청구</button>
+        </div>
+      </div>
+
+      <ul class="visit-list" id="visitList" aria-label="진료 기록 목록"></ul>
+
+      <div class="empty" id="emptyState" hidden>
+        <div class="empty-art" aria-hidden="true">🏥</div>
+        <p class="empty-title" id="emptyTitle">아직 진료 기록이 없어요</p>
+        <p class="empty-desc" id="emptyDesc">진료비를 적어 두면 사용가능액 잔액과<br>실비 청구할 건을 알아서 모아 드려요.</p>
+        <button type="button" class="btn ghost" id="emptyReset" hidden>필터 초기화</button>
+      </div>
+    </main>
+  </div>
+</div>
+
+<button type="button" class="fab" id="addBtn"><span aria-hidden="true">＋</span> 진료 기록 추가</button>
+
+<!-- ── 진료 기록 추가·수정 ───────────────────────── -->
+<div class="overlay" id="visitWrap" hidden>
+  <div class="sheet sheet-full" role="dialog" aria-modal="true" aria-labelledby="visitTitle">
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="visitClose">닫기</button>
+      <h2 class="sheet-title" id="visitTitle">진료 기록</h2>
+      <button type="button" class="sheet-text strong" id="visitSave">저장</button>
+    </div>
+
+    <div class="sheet-body" id="visitBody">
+      <!-- ① 진료 대상 -->
+      <section class="field">
+        <p class="field-label">진료 대상</p>
+        <div class="seg seg-lg" id="targetSeg" role="tablist" aria-label="진료 대상 선택">
+          <button type="button" role="tab" data-target="me" aria-selected="true">나</button>
+          <button type="button" role="tab" data-target="wife" aria-selected="false">아내</button>
+        </div>
+      </section>
+
+      <!-- ② 날짜 · 시간 -->
+      <section class="field">
+        <label class="field-label" for="fDate">진료 날짜</label>
+        <div class="date-row">
+          <input type="date" id="fDate" class="input">
+          <button type="button" class="now-btn" id="nowBtn">지금</button>
+        </div>
+        <label class="field-label mt" for="fTime">진료 시간 <span class="field-aside">모르면 비워 두세요</span></label>
+        <input type="time" id="fTime" class="input">
+      </section>
+
+      <!-- ③ 병원명 -->
+      <section class="field">
+        <label class="field-label" for="fHospital">병원명</label>
+        <input id="fHospital" class="input" placeholder="예: 일산차병원" autocomplete="off">
+        <div class="chip-row quick" id="hospitalChips" aria-label="최근 병원"></div>
+      </section>
+
+      <!-- ④ 진료 항목 -->
+      <section class="field">
+        <label class="field-label" for="fItem">진료 항목</label>
+        <input id="fItem" class="input" placeholder="예: 산부인과, 초음파" autocomplete="off">
+        <div class="chip-row quick" id="itemChips" aria-label="자주 쓰는 진료 항목">
+          <button type="button" data-item="산부인과">산부인과</button>
+          <button type="button" data-item="내과">내과</button>
+          <button type="button" data-item="치과">치과</button>
+          <button type="button" data-item="초음파">초음파</button>
+          <button type="button" data-item="정밀검사">정밀검사</button>
+          <button type="button" data-item="처방약">처방약</button>
+        </div>
+      </section>
+
+      <!-- ⑤ 비용 · 결제 구분 -->
+      <section class="field">
+        <label class="field-label" for="fCost">비용</label>
+        <div class="input-money">
+          <input type="text" inputmode="numeric" id="fCost" placeholder="0" autocomplete="off">
+          <span>원</span>
+        </div>
+        <p class="field-label mt">결제 구분</p>
+        <div class="seg seg-lg" id="paySeg" role="tablist" aria-label="결제 구분">
+          <button type="button" role="tab" data-pay="pool" aria-selected="true">사용가능액 차감</button>
+          <button type="button" role="tab" data-pay="oneoff" aria-selected="false">일회성 지출</button>
+        </div>
+        <div class="pool-pick" id="poolPick">
+          <div class="chip-row" id="poolPickChips" role="tablist" aria-label="차감할 사용가능액"></div>
+          <p class="pay-preview" id="payPreview"></p>
+        </div>
+        <p class="field-hint" id="payHint" hidden>사용가능액을 건드리지 않고 일회성 병원비로만 기록해요.</p>
+      </section>
+
+      <!-- ⑥ 실비 청구 -->
+      <section class="field">
+        <p class="field-label">실비 청구</p>
+        <div class="seg seg-lg" id="reimbSeg" role="tablist" aria-label="실비 청구 여부">
+          <button type="button" role="tab" data-reimb="none" aria-selected="true">해당 없음</button>
+          <button type="button" role="tab" data-reimb="pending" aria-selected="false">청구 전</button>
+          <button type="button" role="tab" data-reimb="done" aria-selected="false">청구 완료</button>
+        </div>
+      </section>
+
+      <!-- ⑦ 다음 예약 -->
+      <section class="field">
+        <p class="field-label">다음 예약 <span class="field-aside">선택</span></p>
+        <div class="date-row two">
+          <input type="date" id="fNextDate" class="input" aria-label="다음 예약 날짜">
+          <input type="time" id="fNextTime" class="input" aria-label="다음 예약 시간">
+        </div>
+        <p class="calc" id="nextCalc"></p>
+      </section>
+
+      <!-- ⑧ 사진 · 메모 -->
+      <section class="field">
+        <p class="field-label">영수증·진료확인서 사진 <span class="field-aside">최대 2장</span></p>
+        <div class="photo-grid" id="photoGrid"></div>
+        <input type="file" id="photoInput" accept="image/*" multiple hidden>
+        <p class="field-hint">영수증이나 진료확인서를 찍어 두면 실비 청구할 때 편해요.<br>사진을 누르면 크게 볼 수 있어요.</p>
+        <label class="field-label mt" for="fMemo">메모</label>
+        <textarea id="fMemo" class="input" rows="3" placeholder="예: 피임약 처방, 다음 달 피검사"></textarea>
+      </section>
+
+      <p class="sheet-foot-note">이 기기에만 저장돼요. 폰을 바꾸기 전엔 꼭 백업해 주세요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 진료 상세 ───────────────────────── -->
+<div class="overlay" id="detailWrap" hidden>
+  <div class="sheet sheet-detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="detailClose">닫기</button>
+      <h2 class="sheet-title" id="detailTitle">진료 상세</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body" id="detailBody"></div>
+    <div class="detail-actions">
+      <button type="button" class="btn soft-blue" id="detailReimb">실비 청구 완료로 바꾸기</button>
+      <div class="detail-actions-row">
+        <button type="button" class="btn primary" id="detailEdit">수정</button>
+        <button type="button" class="btn danger-ghost" id="detailDelete">삭제</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 금액 추가(충전) ───────────────────────── -->
+<div class="overlay" id="chargeWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="chargeTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="chargeClose">닫기</button>
+      <h2 class="sheet-title" id="chargeTitle">금액 추가</h2>
+      <button type="button" class="sheet-text strong" id="chargeSave">저장</button>
+    </div>
+    <div class="sheet-body">
+      <div class="target-pool" id="chargePoolName">병원 사용가능액</div>
+      <label class="field-label" for="fChargeAmount">추가할 금액</label>
+      <div class="input-money big">
+        <input type="text" inputmode="numeric" id="fChargeAmount" placeholder="0" autocomplete="off">
+        <span>원</span>
+      </div>
+      <div class="chip-row quick" id="chargeChips">
+        <button type="button" data-amount="100000">+10만</button>
+        <button type="button" data-amount="300000">+30만</button>
+        <button type="button" data-amount="500000">+50만</button>
+        <button type="button" data-amount="1000000">+100만</button>
+      </div>
+      <label class="field-label mt" for="fChargeDate">충전한 날</label>
+      <input type="date" id="fChargeDate" class="input">
+      <label class="field-label mt" for="fChargeMemo">메모 <span class="field-aside">선택</span></label>
+      <input id="fChargeMemo" class="input" placeholder="예: 국민행복카드 충전" autocomplete="off">
+      <p class="charge-preview" id="chargePreview"></p>
+      <p class="sheet-foot-note">충전한 금액은 총 사용가능액에 더해져요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 사용가능액 등록·수정 ───────────────────────── -->
+<div class="overlay" id="poolWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="poolTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="poolClose">닫기</button>
+      <h2 class="sheet-title" id="poolTitle">사용가능액 등록</h2>
+      <button type="button" class="sheet-text strong" id="poolSave">저장</button>
+    </div>
+    <div class="sheet-body">
+      <label class="field-label" for="fPoolName">이름</label>
+      <input id="fPoolName" class="input" placeholder="예: 병원 사용가능액" autocomplete="off">
+      <div class="chip-row quick" id="poolPresets" aria-label="사용가능액 이름 예시">
+        <button type="button" data-name="병원 사용가능액">병원 사용가능액</button>
+        <button type="button" data-name="국민행복카드">국민행복카드</button>
+        <button type="button" data-name="치과 선결제">치과 선결제</button>
+        <button type="button" data-name="산정특례">산정특례</button>
+        <button type="button" data-name="안경·렌즈">안경·렌즈</button>
+      </div>
+      <label class="field-label mt" for="fPoolAmount" id="poolAmountLabel">처음 금액</label>
+      <div class="input-money big">
+        <input type="text" inputmode="numeric" id="fPoolAmount" placeholder="0" autocomplete="off">
+        <span>원</span>
+      </div>
+      <div class="chip-row quick" id="poolAmountChips">
+        <button type="button" data-amount="100000">10만</button>
+        <button type="button" data-amount="300000">30만</button>
+        <button type="button" data-amount="500000">50만</button>
+        <button type="button" data-amount="1000000">100만</button>
+      </div>
+      <p class="calc" id="poolCalc"></p>
+      <p class="sheet-foot-note" id="poolEditNote" hidden>처음 금액을 바꾸면 총 사용가능액이 함께 바뀌어요.</p>
+      <p class="sheet-foot-note">국민행복카드·치과 선결제처럼 돈이 미리 있는 곳은 따로 등록해 두면 잔액을 각각 볼 수 있어요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 사진 크게 보기 ───────────────────────── -->
+<div class="zoom" id="zoomWrap" hidden>
+  <button type="button" class="zoom-close" id="zoomClose" aria-label="사진 닫기">×</button>
+  <img id="zoomImg" alt="첨부한 사진 크게 보기">
+</div>
+
+<!-- ── 백업·복원 ───────────────────────── -->
+<div class="overlay" id="moreWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="moreTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="moreClose">닫기</button>
+      <h2 class="sheet-title" id="moreTitle">백업 · 복원</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body">
+      <p class="more-desc">진료 기록과 사진, 사용가능액을 한 파일(JSON)로 내려받아 두면 폰을 바꾸거나 지웠을 때 그대로 되살릴 수 있어요.</p>
+      <div class="more-info" id="moreInfo"></div>
+      <button type="button" class="more-btn" id="backupBtn">
+        <span class="more-icon" aria-hidden="true">⬇️</span>
+        <span class="more-copy"><strong>백업 파일 내려받기</strong><small>사진까지 함께 저장해요</small></span>
+      </button>
+      <button type="button" class="more-btn" id="restoreBtn">
+        <span class="more-icon" aria-hidden="true">⬆️</span>
+        <span class="more-copy"><strong>백업 파일로 복원하기</strong><small>지금 기록은 백업 내용으로 바뀌어요</small></span>
+      </button>
+      <input type="file" id="restoreInput" accept=".json,application/json" hidden>
+      <p class="sheet-foot-note">실시간 공유는 없어요. 이 기기의 저장 공간에만 남습니다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 확인 창 ───────────────────────── -->
+<div class="overlay" id="confirmWrap" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h3 id="confirmTitle">확인</h3>
+    <p id="confirmDesc"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn ghost" id="confirmCancel">취소</button>
+      <button type="button" class="btn primary" id="confirmOk">확인</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="./app.js?v=1"></script>
+</body>
+</html>
