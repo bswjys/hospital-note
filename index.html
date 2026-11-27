@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=2">
+<link rel="stylesheet" href="./styles.css?v=3">
 </head>
 <body>
 <div class="app" id="app">
@@ -54,12 +54,10 @@
         </div>
 
         <div class="pool-body" id="poolBody" hidden>
-          <p class="pool-remain" id="poolRemain">0원</p>
-          <p class="pool-remain-label">남은 금액</p>
           <div class="bar" role="progressbar" aria-label="남은 금액 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poolBarWrap">
             <span class="bar-fill" id="poolBar"></span>
           </div>
-          <div class="pool-figures">
+          <div class="pool-figures" id="poolFigures">
             <div class="figure">
               <span>총 사용가능액</span>
               <strong id="poolTotal">0원</strong>
@@ -67,6 +65,10 @@
             <div class="figure">
               <span>사용한 금액</span>
               <strong id="poolSpent">0원</strong>
+            </div>
+            <div class="figure" id="poolRemainFigure">
+              <span>남은 금액</span>
+              <strong id="poolRemain">0원</strong>
             </div>
           </div>
           <p class="pool-warn" id="poolWarn" hidden></p>
@@ -416,6 +418,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=2"></script>
+<script src="./app.js?v=3"></script>
 </body>
 </html>

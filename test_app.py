@@ -19,7 +19,8 @@
   · 상세 · 수정(잔액 재계산) · 삭제 · 사용가능액 삭제 차단
   · JSON 백업 내려받기 / 복원(사진 포함)
   · 390 / 1280 가로 넘침 0 · 오프라인 실행 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/01~06
+  · v3: 큰 남은 금액 블록 제거, 통계 3열(총 사용가능액·사용한 금액·남은 금액) 같은 크기 한 줄
+  · 스크린샷 downloads/hospital_note/01~07
 """
 import asyncio
 import base64
@@ -246,9 +247,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v2", "hospital-note-v2" in sw)
+        check("sw 캐시 이름 hospital-note-v3", "hospital-note-v3" in sw)
+        check("sw가 v3 자원을 미리 받음", "styles.css?v=3" in sw and "app.js?v=3" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=2", "styles.css?v=2" in html and "app.js?v=2" in html)
+        check("index ?v=3", "styles.css?v=3" in html and "app.js?v=3" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -295,6 +297,66 @@ async def run():
         check("이름 저장", st["pools"][0]["name"] == "병원 사용가능액")
         check("요약 총 사용가능액 100만", (await page0.inner_text("#sumTotal")) == "1,000,000원")
         check("요약 남은 금액 100만", (await page0.inner_text("#sumRemain")) == "1,000,000원")
+
+        # v3 상단 카드 — 큰 남은 금액 블록 없이 통계 3열 한 줄
+        check("큰 남은 금액 블록 제거",
+              await page0.locator("#poolCard .pool-remain, #poolCard .pool-remain-label").count() == 0)
+        check("남은 금액은 통계 행 안에만",
+              await page0.locator("#poolRemain").count() == 1
+              and await page0.locator("#poolFigures #poolRemain").count() == 1)
+        check("통계 3열", await page0.locator("#poolFigures .figure").count() == 3,
+              str(await page0.locator("#poolFigures .figure").count()))
+        check("3열 라벨 순서",
+              [t.strip() for t in await page0.locator("#poolFigures .figure span").all_inner_texts()]
+              == ["총 사용가능액", "사용한 금액", "남은 금액"],
+              str(await page0.locator("#poolFigures .figure span").all_inner_texts()))
+        lay = await page0.evaluate("""() => {
+            const bar = document.getElementById('poolBarWrap').getBoundingClientRect();
+            const figs = document.getElementById('poolFigures');
+            const fr = figs.getBoundingClientRect();
+            const items = Array.from(figs.querySelectorAll('.figure')).map((f) => {
+                const label = f.querySelector('span');
+                const num = f.querySelector('strong');
+                const lr = label.getBoundingClientRect();
+                const nr = num.getBoundingClientRect();
+                return {
+                    label: label.textContent.trim(), num: num.textContent.trim(),
+                    left: nr.left, right: nr.right, numTop: nr.top, labelTop: lr.top,
+                    numW: nr.width, figW: f.getBoundingClientRect().width,
+                    labelFs: parseFloat(getComputedStyle(label).fontSize),
+                    numFs: parseFloat(getComputedStyle(num).fontSize),
+                    numH: nr.height,
+                    numScroll: num.scrollWidth, numClient: num.clientWidth,
+                };
+            });
+            const card = document.getElementById('poolCard').getBoundingClientRect();
+            return {
+                barBottom: bar.bottom, figsTop: fr.top, figsRight: fr.right,
+                figsScroll: figs.scrollWidth, figsClient: figs.clientWidth,
+                cardRight: card.right, items,
+            };
+        }""")
+        it = lay["items"]
+        check("진행 막대가 통계 행 위", lay["barBottom"] <= lay["figsTop"] + 1,
+              f"{lay['barBottom']} / {lay['figsTop']}")
+        check("3열 숫자 같은 줄", max(x["numTop"] for x in it) - min(x["numTop"] for x in it) <= 1,
+              str([round(x["numTop"], 1) for x in it]))
+        check("3열 라벨 같은 줄", max(x["labelTop"] for x in it) - min(x["labelTop"] for x in it) <= 1)
+        check("세 열 순서 왼쪽→오른쪽", it[0]["left"] < it[1]["left"] < it[2]["left"])
+        check("남은 금액이 맨 오른쪽", abs(it[2]["right"] - max(x["right"] for x in it)) < 1)
+        check("3열 라벨 글자 크기 동일",
+              len({round(x["labelFs"], 2) for x in it}) == 1, str([x["labelFs"] for x in it]))
+        check("3열 숫자 글자 크기 동일",
+              len({round(x["numFs"], 2) for x in it}) == 1, str([x["numFs"] for x in it]))
+        check("남은 금액이 다른 열과 같은 크기",
+              it[2]["numFs"] == it[0]["numFs"] == it[1]["numFs"],
+              str([x["numFs"] for x in it]))
+        check("3열 숫자 줄바꿈·잘림 없음",
+              all(x["numScroll"] <= x["numClient"] + 1 and x["numW"] <= x["figW"] + 1 for x in it),
+              str([(x["num"], round(x["numScroll"]), x["numClient"], round(x["figW"])) for x in it]))
+        check("통계 행이 카드 밖으로 안 넘침",
+              lay["figsScroll"] <= lay["figsClient"] + 1 and it[2]["right"] <= lay["cardRight"] + 1,
+              f"{lay['figsScroll']}/{lay['figsClient']} right {it[2]['right']} card {lay['cardRight']}")
 
         # ─────────────────────────────────────────────
         print("\n[3] 금액 추가(충전) 30만 → 총 130만")
@@ -1043,13 +1105,151 @@ async def run():
                     pass
                 await ctx_r.close()
             await ctx_d.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[15] v3 상단 카드 — 남은 금액 3열 배치 (사용자 화면 금액)")
+        v3_pool = {
+            "id": "pool-v3", "name": "병원 사용가능액", "base": 1000000,
+            "startDate": (TODAY - timedelta(days=90)).isoformat(),
+            "topups": [{
+                "id": "topup-v3", "amount": 1800000, "memo": "국민행복카드 충전",
+                "date": (TODAY - timedelta(days=40)).isoformat(), "createdAt": 2,
+            }],
+            "createdAt": 1,
+        }
+        v3_visit = {
+            "id": "visit-v3", "target": "me", "date": (TODAY - timedelta(days=3)).isoformat(),
+            "time": "11:00", "hospital": "일산차병원", "item": "산부인과",
+            "cost": 686400, "payMode": "pool", "poolId": "pool-v3", "reimb": "none",
+            "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+            "createdAt": 3, "updatedAt": 3,
+        }
+        v3_storage = {"version": 1, "pools": [v3_pool], "visits": [v3_visit]}
+        ctx_v, page_v = await new_page(browser, storage=v3_storage)
+        await goto(page_v, port)
+        await page_v.wait_for_timeout(300)
+        check("v3 남은 금액 2,113,600원", (await page_v.inner_text("#poolRemain")) == "2,113,600원",
+              await page_v.inner_text("#poolRemain"))
+        check("v3 총 2,800,000원", (await page_v.inner_text("#poolTotal")) == "2,800,000원")
+        check("v3 사용 686,400원", (await page_v.inner_text("#poolSpent")) == "686,400원")
+        check("v3 큰 남은 금액 블록 없음",
+              await page_v.locator(".pool-remain, .pool-remain-label").count() == 0)
+        nums = await page_v.locator("#poolFigures .figure strong").all_inner_texts()
+        check("v3 3열 숫자", nums == ["2,800,000원", "686,400원", "2,113,600원"], str(nums))
+        v3lay = await page_v.evaluate("""() => {
+            const figs = document.getElementById('poolFigures');
+            const bar = document.getElementById('poolBarWrap').getBoundingClientRect();
+            const card = document.getElementById('poolCard').getBoundingClientRect();
+            const items = Array.from(figs.querySelectorAll('.figure')).map((f) => {
+                const num = f.querySelector('strong');
+                const nr = num.getBoundingClientRect();
+                return {
+                    top: nr.top, left: nr.left, right: nr.right, w: nr.width,
+                    figW: f.getBoundingClientRect().width,
+                    fs: parseFloat(getComputedStyle(num).fontSize),
+                    scroll: num.scrollWidth, client: num.clientWidth,
+                };
+            });
+            const labels = Array.from(figs.querySelectorAll('.figure span')).map(
+                (s) => parseFloat(getComputedStyle(s).fontSize));
+            return {
+                figsTop: figs.getBoundingClientRect().top, barBottom: bar.bottom,
+                figsScroll: figs.scrollWidth, figsClient: figs.clientWidth,
+                cardRight: card.right, items, labels,
+                pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+            };
+        }""")
+        i3 = v3lay["items"]
+        check("v3 막대 아래에 통계 3열", v3lay["barBottom"] <= v3lay["figsTop"] + 1)
+        check("v3 3열 한 줄(같은 top)", max(x["top"] for x in i3) - min(x["top"] for x in i3) <= 1)
+        check("v3 남은 금액 맨 오른쪽", i3[2]["left"] > i3[1]["left"] > i3[0]["left"]
+              and abs(i3[2]["right"] - max(x["right"] for x in i3)) < 1)
+        check("v3 숫자 글자 크기 모두 같음",
+              len({round(x["fs"], 2) for x in i3}) == 1, str([x["fs"] for x in i3]))
+        check("v3 라벨 글자 크기 모두 같음",
+              len({round(f, 2) for f in v3lay["labels"]}) == 1, str(v3lay["labels"]))
+        check("v3 남은 금액 줄바꿈 없음",
+              all(x["scroll"] <= x["client"] + 1 and x["w"] <= x["figW"] + 1 for x in i3),
+              str([(round(x["scroll"]), x["client"], round(x["figW"])) for x in i3]))
+        check("v3 통계 행 카드 안에 들어감",
+              v3lay["figsScroll"] <= v3lay["figsClient"] + 1
+              and i3[2]["right"] <= v3lay["cardRight"] + 1)
+        check("v3 390 가로 넘침 0", v3lay["pageOverflow"] <= 1, f"{v3lay['pageOverflow']}px")
+        try:
+            await page_v.wait_for_selector("#toast", state="hidden", timeout=4000)
+        except Exception:
+            pass
+        await page_v.evaluate("() => window.scrollTo(0, 0)")
+        await page_v.wait_for_timeout(250)
+        shot_v3 = os.path.join(SHOTS, "07_v3_home_390.png")
+        await page_v.screenshot(path=shot_v3)
+        check("07_v3_home_390.png", os.path.getsize(shot_v3) > 20000)
+
+        # 큰 금액에서도 세 열이 한 줄에 들어가는지
+        big_storage = {
+            "version": 1,
+            "pools": [{
+                "id": "pool-big", "name": "병원 사용가능액", "base": 12345600,
+                "startDate": TODAY.isoformat(), "topups": [], "createdAt": 1,
+            }],
+            "visits": [],
+        }
+        ctx_b, page_b = await new_page(browser, storage=big_storage)
+        await goto(page_b, port)
+        await page_b.wait_for_timeout(250)
+        check("큰 금액 12,345,600원", (await page_b.inner_text("#poolTotal")) == "12,345,600원",
+              await page_b.inner_text("#poolTotal"))
+        big = await page_b.evaluate("""() => {
+            const figs = document.getElementById('poolFigures');
+            const card = document.getElementById('poolCard').getBoundingClientRect();
+            const items = Array.from(figs.querySelectorAll('.figure strong')).map((n) => {
+                const r = n.getBoundingClientRect();
+                return { top: r.top, right: r.right, w: r.width,
+                         figW: n.parentElement.getBoundingClientRect().width,
+                         scroll: n.scrollWidth, client: n.clientWidth };
+            });
+            return { items, figsScroll: figs.scrollWidth, figsClient: figs.clientWidth,
+                     cardRight: card.right,
+                     pageOverflow: document.documentElement.scrollWidth - window.innerWidth };
+        }""")
+        bi = big["items"]
+        check("큰 금액도 한 줄", max(x["top"] for x in bi) - min(x["top"] for x in bi) <= 1)
+        check("큰 금액 잘림 없음",
+              all(x["scroll"] <= x["client"] + 1 and x["w"] <= x["figW"] + 1 for x in bi),
+              str([(round(x["scroll"]), x["client"], round(x["figW"])) for x in bi]))
+        check("큰 금액 카드 밖으로 안 넘침",
+              big["figsScroll"] <= big["figsClient"] + 1
+              and all(x["right"] <= big["cardRight"] + 1 for x in bi))
+        check("큰 금액 390 가로 넘침 0", big["pageOverflow"] <= 1, f"{big['pageOverflow']}px")
+        await ctx_b.close()
+
+        # 1280 넓은 화면에서도 세 열 유지
+        ctx_w, page_w = await new_page(browser, width=1280, height=900, storage=v3_storage)
+        await goto(page_w, port)
+        await page_w.wait_for_timeout(300)
+        wide = await page_w.evaluate("""() => {
+            const items = Array.from(document.querySelectorAll('#poolFigures .figure strong'))
+                .map((n) => n.getBoundingClientRect());
+            return { tops: items.map((r) => r.top), lefts: items.map((r) => r.left),
+                     fs: Array.from(document.querySelectorAll('#poolFigures .figure strong'))
+                         .map((n) => parseFloat(getComputedStyle(n).fontSize)),
+                     pageOverflow: document.documentElement.scrollWidth - window.innerWidth };
+        }""")
+        check("1280에서도 3열 한 줄",
+              len(wide["tops"]) == 3 and max(wide["tops"]) - min(wide["tops"]) <= 1
+              and wide["lefts"][0] < wide["lefts"][1] < wide["lefts"][2], str(wide["tops"]))
+        check("1280 숫자 크기도 같음", len({round(f, 2) for f in wide["fs"]}) == 1)
+        check("1280 가로 넘침 0 (v3)", wide["pageOverflow"] <= 1, f"{wide['pageOverflow']}px")
+        await ctx_w.close()
+        await ctx_v.close()
+
         await ctx0.close()
 
         await browser.close()
     srv.shutdown()
 
     # ─────────────────────────────────────────────
-    print("\n[15] 외부 전송 · 콘솔 오류")
+    print("\n[16] 외부 전송 · 콘솔 오류")
     check("외부 서버로 보내는 요청 0", len(EXTERNAL) == 0, " | ".join(EXTERNAL[:3]))
     real_errors = [e for e in ERRORS if "favicon" not in e.lower()]
     check("콘솔 오류 0", len(real_errors) == 0, " | ".join(real_errors[:4]))
