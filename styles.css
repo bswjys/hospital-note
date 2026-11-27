@@ -49,11 +49,22 @@ body {
   font-size: 15px;
   line-height: 1.45;
   letter-spacing: -0.2px;
-  padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  padding-bottom: calc(172px + env(safe-area-inset-bottom));
   -webkit-font-smoothing: antialiased;
 }
 
 body.locked { overflow: hidden; }
+
+/* 모달이 열린 동안 뒤 배경이 스크롤되거나 좌우로 움직이지 않게 고정한다. */
+body.modal-open {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 input, select, textarea { font-size: 16px; }
@@ -628,6 +639,78 @@ p, h1, h2, h3 { margin: 0; }
   .fab:active { transform: scale(.96); }
 }
 
+/* ── 연간권 바로가기 바 (진료 기록 추가 위) ───────── */
+.bottom-scrim {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 23;
+  height: calc(158px + env(safe-area-inset-bottom));
+  pointer-events: none;
+  background: linear-gradient(to top, var(--bg) 0, var(--bg) 84%, rgba(242, 244, 246, 0) 100%);
+}
+.quickbar {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  z-index: 24;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+.quickbar-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  min-width: 0;
+  padding: 0 13px;
+  border-radius: 16px;
+  text-align: left;
+}
+.quickbar-cell.annual {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  transition: transform .12s ease;
+}
+.quickbar-cell.annual:active { transform: scale(.985); }
+.quickbar-cell.annual.is-empty .quickbar-copy strong { color: var(--ink-2); }
+.quickbar-ico { flex: none; font-size: 16px; line-height: 1; }
+.quickbar-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.quickbar-copy strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.quickbar-copy small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.quickbar-cell.slot {
+  border: 1.5px dashed #DDE2E8;
+  background: rgba(255, 255, 255, .45);
+}
+
+@media (min-width: 960px) {
+  .quickbar {
+    left: auto;
+    right: max(24px, calc(50vw - 510px + 24px));
+    width: 330px;
+    bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+}
+
 /* ── 시트 공통 ───────────────────────── */
 #annualDetailWrap { z-index: 64; }
 #annualWrap, #chargeWrap { z-index: 70; }
@@ -650,6 +733,9 @@ p, h1, h2, h3 { margin: 0; }
   flex-direction: column;
   width: 100%;
   max-height: 92vh;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   background: var(--card);
   border-radius: 24px 24px 0 0;
   box-shadow: 0 -10px 40px rgba(23, 31, 40, .16);
@@ -683,6 +769,9 @@ p, h1, h2, h3 { margin: 0; }
 .sheet-body {
   padding: 18px 18px 22px;
   overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
 }
 .sheet-full { height: 92vh; }
@@ -875,6 +964,74 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
 .annual-picks .pick-dday { margin-left: 4px; font-size: 10.5px; font-weight: 800; color: #6B4EE6; }
 .annual-picks .pick-dday.expired { color: var(--ink-4); }
 .annual .annual-hint + .calc:not(:empty) { margin-top: 8px; }
+
+/* ── 연간권 차감 횟수 ───────────────────────── */
+.annual-uses {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 13px;
+  background: #fff;
+  border: 1px solid #E7ECF3;
+}
+.annual-uses-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.annual-uses .annual-label { margin: 0; }
+.annual-uses .input-money { height: 42px; margin-top: 8px; }
+.annual-uses .input-money input { font-size: 16px; font-weight: 800; }
+.annual-uses .chip-row { margin-top: 8px; }
+.annual-uses .chip-row button[aria-selected="true"] { background: #EEE9FF; border-color: #D9CDFF; color: #5B3FD6; }
+
+/* ── 연간권 목록 시트 ───────────────────────── */
+.annual-manage-list { display: flex; flex-direction: column; gap: 8px; }
+.annual-manage-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 15px;
+  background: var(--soft);
+}
+.annual-manage-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  text-align: left;
+}
+.annual-manage-main:active { opacity: .72; }
+.annual-manage-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.annual-manage-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.annual-manage-write {
+  flex: none;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--blue-dark);
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: var(--shadow-soft);
+}
+.annual-manage-write:active { transform: scale(.95); }
+.annual-manage-empty { padding: 26px 8px 6px; text-align: center; }
+.annual-manage-art { font-size: 32px; line-height: 1; margin-bottom: 10px; }
+.annual-manage-title { font-size: 14.5px; font-weight: 800; }
+.annual-manage-desc { margin-top: 6px; font-size: 12.5px; color: var(--ink-3); line-height: 1.55; }
+.annual-manage-empty .btn { margin-top: 16px; }
 .annual-bar { margin-top: 14px; }
 .annual-bar .bar-fill { background: linear-gradient(90deg, #9B7BF0, #6B4EE6); }
 .annual-bar .bar-fill.low { background: linear-gradient(90deg, #FFA14E, var(--warn)); }
