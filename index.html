@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>병원노트 · 진료비·사용가능액 관리</title>
 <meta name="description" content="병원 진료비를 기록하고, 바우처·선결제 사용가능액 잔액을 자동으로 계산해 드려요. 실비 청구와 다음 예약도 한눈에.">
 <meta name="theme-color" content="#F2F4F6">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=3">
+<link rel="stylesheet" href="./styles.css?v=4">
 </head>
 <body>
 <div class="app" id="app">
@@ -37,51 +37,56 @@
   <div class="layout">
     <aside class="side">
 
-      <!-- ── 병원 사용가능액 ───────────────────────── -->
-      <section class="card pool-card" id="poolCard" aria-label="병원 사용가능액">
+      <!-- ── 충전 사용 내역 ───────────────────────── -->
+      <section class="card pool-card" id="poolCard" aria-label="충전 사용 내역">
         <div class="pool-head">
-          <p class="card-eyebrow">병원 사용가능액</p>
-          <button type="button" class="mini-btn" id="chargeBtn">＋ 금액 추가</button>
-        </div>
-
-        <div class="pool-tabs" id="poolTabs" role="tablist" aria-label="사용가능액 선택"></div>
-
-        <div class="pool-empty" id="poolEmpty" hidden>
-          <div class="pool-empty-art" aria-hidden="true">🎫</div>
-          <p class="pool-empty-title">아직 사용가능액이 없어요</p>
-          <p class="pool-empty-desc">바우처·선결제·지원금을 등록하면<br>진료비를 기록할 때 잔액이 자동으로 줄어요.</p>
-          <button type="button" class="btn primary" id="poolEmptyAdd">사용가능액 등록</button>
-        </div>
-
-        <div class="pool-body" id="poolBody" hidden>
-          <div class="bar" role="progressbar" aria-label="남은 금액 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poolBarWrap">
-            <span class="bar-fill" id="poolBar"></span>
-          </div>
-          <div class="pool-figures" id="poolFigures">
-            <div class="figure">
-              <span>총 사용가능액</span>
-              <strong id="poolTotal">0원</strong>
-            </div>
-            <div class="figure">
-              <span>사용한 금액</span>
-              <strong id="poolSpent">0원</strong>
-            </div>
-            <div class="figure" id="poolRemainFigure">
-              <span>남은 금액</span>
-              <strong id="poolRemain">0원</strong>
-            </div>
-          </div>
-          <p class="pool-warn" id="poolWarn" hidden></p>
-
-          <button type="button" class="history-toggle" id="historyToggle" aria-expanded="false">
-            <span>충전·사용 내역</span>
+          <button type="button" class="pool-toggle" id="poolToggle" aria-expanded="true" aria-controls="poolContent">
+            <span class="card-eyebrow">충전 사용 내역</span>
             <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <ul class="history-list" id="poolHistory" hidden></ul>
-          <div class="pool-links" id="poolLinks" hidden>
-            <button type="button" id="poolEdit">이름·처음 금액 수정</button>
-            <span aria-hidden="true">·</span>
-            <button type="button" id="poolDelete">이 사용가능액 삭제</button>
+          <button type="button" class="mini-btn" id="chargeBtn">＋ 금액 추가</button>
+        </div>
+        <p class="pool-chip" id="poolChip" hidden></p>
+
+        <div id="poolContent">
+          <div class="pool-tabs" id="poolTabs" role="tablist" aria-label="사용가능액·연간권 선택"></div>
+
+          <div class="pool-empty" id="poolEmpty" hidden>
+            <div class="pool-empty-art" aria-hidden="true">🎫</div>
+            <p class="pool-empty-title">아직 충전한 내역이 없어요</p>
+            <p class="pool-empty-desc">사용가능액이나 연간 결제권을 등록하면<br>진료비를 기록할 때 잔액이 자동으로 줄어요.</p>
+            <button type="button" class="btn primary" id="poolEmptyAdd">＋ 사용가능액·연간권 추가</button>
+          </div>
+
+          <div class="pool-body" id="poolBody" hidden>
+            <div class="bar" role="progressbar" aria-label="남은 금액 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poolBarWrap">
+              <span class="bar-fill" id="poolBar"></span>
+            </div>
+            <div class="pool-figures" id="poolFigures">
+              <div class="figure">
+                <span id="poolTotalLabel">총 사용가능액</span>
+                <strong id="poolTotal">0원</strong>
+              </div>
+              <div class="figure">
+                <span>사용한 금액</span>
+                <strong id="poolSpent">0원</strong>
+              </div>
+              <div class="figure" id="poolRemainFigure">
+                <span>남은 금액</span>
+                <strong id="poolRemain">0원</strong>
+              </div>
+            </div>
+            <p class="pool-period" id="poolPeriod" hidden></p>
+            <p class="pool-warn" id="poolWarn" hidden></p>
+
+            <ul class="history-list ledger-top" id="poolHistory"></ul>
+            <div class="pool-links" id="poolLinks">
+              <button type="button" id="poolDetail" hidden>연간권 상세</button>
+              <span aria-hidden="true" id="poolDetailDot" hidden>·</span>
+              <button type="button" id="poolEdit">수정</button>
+              <span aria-hidden="true">·</span>
+              <button type="button" id="poolDelete">삭제</button>
+            </div>
           </div>
         </div>
       </section>
@@ -98,9 +103,13 @@
       </button>
 
       <!-- ── 전체 요약 ───────────────────────── -->
-      <section class="card summary" aria-label="전체 요약">
-        <p class="card-eyebrow">전체 요약</p>
-        <div class="summary-grid">
+      <section class="card summary" id="summaryCard" aria-label="전체 요약">
+        <button type="button" class="summary-head" id="summaryToggle" aria-expanded="true" aria-controls="summaryGrid">
+          <span class="card-eyebrow">전체 요약</span>
+          <span class="summary-chip" id="summaryChip" hidden></span>
+          <svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="summary-grid" id="summaryGrid">
           <div class="sum-cell">
             <span>남은 사용가능액</span>
             <strong class="sum-blue" id="sumRemain">0원</strong>
@@ -214,38 +223,25 @@
           <span>원</span>
         </div>
 
-        <!-- 연간 결제권 -->
+        <!-- 연간 결제권 (잔액에서 차감) -->
         <div class="annual" id="annualBox">
           <div class="annual-head">
             <p class="annual-title">
               <span class="annual-ico" aria-hidden="true">🎫</span>
-              연간 결제권 <span class="field-aside">선택</span>
+              연간 결제권 <span class="field-aside">눌러서 차감</span>
             </p>
-            <span class="annual-flag">사용가능액 차감 없음</span>
+            <button type="button" class="annual-add" id="annualAddBtn">＋ 연간권</button>
           </div>
-          <label class="annual-label" for="fAnnualCost">연간 결제권 비용</label>
-          <div class="input-money">
-            <input type="text" inputmode="numeric" id="fAnnualCost" placeholder="0" autocomplete="off">
-            <span>원</span>
-          </div>
-          <label class="annual-label mt" for="fAnnualStart">이용 기간</label>
-          <div class="date-row two annual-dates">
-            <input type="date" id="fAnnualStart" class="input" aria-label="연간 결제권 시작일">
-            <span class="date-dash" aria-hidden="true">~</span>
-            <input type="date" id="fAnnualEnd" class="input" aria-label="연간 결제권 종료일">
-          </div>
-          <div class="chip-row quick" id="annualQuick" aria-label="이용 기간 빠른 채움">
-            <button type="button" data-months="12">1년</button>
-            <button type="button" data-months="6">6개월</button>
-            <button type="button" data-months="3">3개월</button>
-          </div>
+          <div class="chip-row annual-picks" id="annualPickChips" role="tablist" aria-label="차감할 연간 결제권"></div>
+          <p class="annual-hint" id="annualNone">등록된 연간 결제권이 없어요. ＋ 연간권으로 먼저 등록해 주세요.</p>
           <p class="calc" id="annualCalc"></p>
-          <p class="annual-hint">진료비와 따로 기록되고 사용가능액에서는 차감하지 않아요.</p>
+          <p class="annual-hint" id="annualLegacy" hidden></p>
         </div>
 
         <p class="field-label mt">결제 구분</p>
-        <div class="seg seg-lg" id="paySeg" role="tablist" aria-label="결제 구분">
+        <div class="seg seg-lg seg-3" id="paySeg" role="tablist" aria-label="결제 구분">
           <button type="button" role="tab" data-pay="pool" aria-selected="true">사용가능액 차감</button>
+          <button type="button" role="tab" data-pay="annual" aria-selected="false">연간 결제권</button>
           <button type="button" role="tab" data-pay="oneoff" aria-selected="false">일회성 지출</button>
         </div>
         <div class="pool-pick" id="poolPick">
@@ -331,13 +327,15 @@
         <button type="button" data-amount="300000">+30만</button>
         <button type="button" data-amount="500000">+50만</button>
         <button type="button" data-amount="1000000">+100만</button>
+        <button type="button" class="chip-reset" data-reset="1">초기화</button>
       </div>
+      <p class="chip-note">누를 때마다 금액이 더해져요.</p>
       <label class="field-label mt" for="fChargeDate">충전한 날</label>
       <input type="date" id="fChargeDate" class="input">
       <label class="field-label mt" for="fChargeMemo">메모 <span class="field-aside">선택</span></label>
       <input id="fChargeMemo" class="input" placeholder="예: 국민행복카드 충전" autocomplete="off">
       <p class="charge-preview" id="chargePreview"></p>
-      <p class="sheet-foot-note">충전한 금액은 총 사용가능액에 더해져요.</p>
+      <p class="sheet-foot-note" id="chargeFootNote">충전한 금액은 총 사용가능액에 더해져요.</p>
     </div>
   </div>
 </div>
@@ -360,14 +358,102 @@
         <span>원</span>
       </div>
       <div class="chip-row quick" id="poolAmountChips">
-        <button type="button" data-amount="100000">10만</button>
-        <button type="button" data-amount="300000">30만</button>
-        <button type="button" data-amount="500000">50만</button>
-        <button type="button" data-amount="1000000">100만</button>
+        <button type="button" data-amount="100000">+10만</button>
+        <button type="button" data-amount="300000">+30만</button>
+        <button type="button" data-amount="500000">+50만</button>
+        <button type="button" data-amount="1000000">+100만</button>
+        <button type="button" class="chip-reset" data-reset="1">초기화</button>
       </div>
+      <p class="chip-note">누를 때마다 금액이 더해져요.</p>
       <p class="calc" id="poolCalc"></p>
       <p class="sheet-foot-note" id="poolEditNote" hidden>처음 금액을 바꾸면 총 사용가능액이 함께 바뀌어요.</p>
       <p class="sheet-foot-note">국민행복카드·치과 선결제처럼 돈이 미리 있는 곳은 따로 등록해 두면 잔액을 각각 볼 수 있어요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 추가 종류 선택 ───────────────────────── -->
+<div class="overlay" id="addTypeWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="addTypeTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="addTypeClose">닫기</button>
+      <h2 class="sheet-title" id="addTypeTitle">무엇을 추가할까요?</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body">
+      <button type="button" class="more-btn" id="addTypePool">
+        <span class="more-icon" aria-hidden="true">💳</span>
+        <span class="more-copy"><strong>사용가능액</strong><small>바우처·선결제·지원금 잔액</small></span>
+      </button>
+      <button type="button" class="more-btn" id="addTypeAnnual">
+        <span class="more-icon" aria-hidden="true">🎫</span>
+        <span class="more-copy"><strong>연간 결제권</strong><small>이용 기간과 잔액을 함께 등록</small></span>
+      </button>
+      <p class="sheet-foot-note">둘 다 진료비를 적을 때 잔액에서 차감돼요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 연간권 등록·수정 ───────────────────────── -->
+<div class="overlay" id="annualWrap" hidden>
+  <div class="sheet sheet-small" role="dialog" aria-modal="true" aria-labelledby="annualTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="annualClose">닫기</button>
+      <h2 class="sheet-title" id="annualTitle">연간권 등록</h2>
+      <button type="button" class="sheet-text strong" id="annualSave">저장</button>
+    </div>
+    <div class="sheet-body">
+      <label class="field-label" for="fAnnualName">이름</label>
+      <input id="fAnnualName" class="input" placeholder="예: 벤스의원 연간권" autocomplete="off">
+      <label class="field-label mt" for="fAnnualAmount">금액</label>
+      <div class="input-money big">
+        <input type="text" inputmode="numeric" id="fAnnualAmount" placeholder="0" autocomplete="off">
+        <span>원</span>
+      </div>
+      <div class="chip-row quick" id="annualAmountChips">
+        <button type="button" data-amount="100000">+10만</button>
+        <button type="button" data-amount="300000">+30만</button>
+        <button type="button" data-amount="500000">+50만</button>
+        <button type="button" data-amount="1000000">+100만</button>
+        <button type="button" class="chip-reset" data-reset="1">초기화</button>
+      </div>
+      <p class="chip-note">누를 때마다 금액이 더해져요.</p>
+      <label class="field-label mt" for="fAnnualStart">이용 기간</label>
+      <div class="date-row two annual-dates">
+        <input type="date" id="fAnnualStart" class="input" aria-label="연간권 시작일">
+        <span class="date-dash" aria-hidden="true">~</span>
+        <input type="date" id="fAnnualEnd" class="input" aria-label="연간권 종료일">
+      </div>
+      <div class="chip-row quick" id="annualQuick" aria-label="이용 기간 빠른 채움">
+        <button type="button" data-months="12">1년</button>
+        <button type="button" data-months="6">6개월</button>
+        <button type="button" data-months="3">3개월</button>
+      </div>
+      <p class="calc" id="annualSheetCalc"></p>
+      <p class="sheet-foot-note">등록한 금액이 연간권 잔액이 되어 진료비에서 차감돼요.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ── 연간권 상세 ───────────────────────── -->
+<div class="overlay" id="annualDetailWrap" hidden>
+  <div class="sheet sheet-detail" role="dialog" aria-modal="true" aria-labelledby="annualDetailTitle">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <button type="button" class="sheet-text" id="annualDetailClose">닫기</button>
+      <h2 class="sheet-title" id="annualDetailTitle">연간 결제권</h2>
+      <span class="sheet-text ghosted" aria-hidden="true">&nbsp;</span>
+    </div>
+    <div class="sheet-body" id="annualDetailBody"></div>
+    <div class="detail-actions">
+      <button type="button" class="btn soft-blue" id="annualDetailCharge">＋ 금액 추가</button>
+      <button type="button" class="btn primary" id="annualDetailVisit">진료 기록 작성</button>
+      <div class="detail-actions-row">
+        <button type="button" class="btn ghost" id="annualDetailEdit">수정</button>
+        <button type="button" class="btn danger-ghost" id="annualDetailDelete">삭제</button>
+      </div>
     </div>
   </div>
 </div>
@@ -418,6 +504,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=3"></script>
+<script src="./app.js?v=4"></script>
 </body>
 </html>

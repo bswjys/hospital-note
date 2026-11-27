@@ -32,7 +32,14 @@
 
 [hidden] { display: none !important; }
 
-html { -webkit-text-size-adjust: 100%; }
+html, body {
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
+  touch-action: manipulation;
+}
+
+button, input, textarea, select, label, a { touch-action: manipulation; }
 
 body {
   margin: 0;
@@ -49,6 +56,8 @@ body {
 body.locked { overflow: hidden; }
 
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+input, select, textarea { font-size: 16px; }
+input[type="file"] { font-size: 16px; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
 img { display: block; max-width: 100%; }
 ul { margin: 0; padding: 0; list-style: none; }
@@ -126,6 +135,41 @@ p, h1, h2, h3 { margin: 0; }
 
 .pool-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
+.pool-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  text-align: left;
+}
+.pool-toggle .card-eyebrow { flex: none; }
+.pool-toggle .chev { margin-left: auto; flex: none; color: var(--ink-4); transition: transform .2s ease; }
+.pool-toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.pool-toggle:active { opacity: .7; }
+.pool-chip {
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: #E8F3FF;
+  color: var(--blue-dark);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pool-period { margin-top: 9px; font-size: 12px; font-weight: 700; color: #6B4EE6; font-variant-numeric: tabular-nums; }
+.ledger-top { margin-top: 12px; border-top: 1px solid var(--line); }
+.ledger-top .history-item:first-child { padding-top: 12px; }
+.pool-tab.annual-tab { background: #F4EFFF; color: #5B3FD6; }
+.pool-tab.annual-tab[aria-selected="true"] { background: #6B4EE6; color: #fff; }
+
 .mini-btn {
   flex: none;
   padding: 7px 12px;
@@ -141,13 +185,11 @@ p, h1, h2, h3 { margin: 0; }
 
 .pool-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   margin: 13px -18px 0;
   padding: 0 18px 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.pool-tabs::-webkit-scrollbar { display: none; }
 
 .pool-tab {
   flex: none;
@@ -315,7 +357,34 @@ p, h1, h2, h3 { margin: 0; }
 .next-chev { flex: none; color: #9DB8DA; }
 
 /* ── 요약 ───────────────────────── */
-.summary { padding: 17px 18px 6px; }
+.summary { padding: 15px 18px 6px; }
+.summary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 0 5px;
+  text-align: left;
+}
+.summary-head .card-eyebrow { flex: none; }
+.summary-chip {
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.summary-head .chev { margin-left: auto; flex: none; color: var(--ink-4); transition: transform .2s ease; }
+.summary-head[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.summary-head:active { opacity: .7; }
 .summary-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -359,7 +428,7 @@ p, h1, h2, h3 { margin: 0; }
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 14.5px;
+  font-size: 16px;
   color: var(--ink);
 }
 .search input::placeholder { color: var(--ink-4); }
@@ -404,6 +473,7 @@ p, h1, h2, h3 { margin: 0; }
 .seg-sm { padding: 3px; border-radius: 11px; }
 .seg-sm button { padding: 7px 12px; font-size: 12.5px; border-radius: 8px; }
 .seg-lg button { padding: 11px 10px; font-size: 14px; }
+.seg-3 button { padding: 11px 4px; font-size: 12.5px; letter-spacing: -0.4px; }
 
 /* ── 칩 ───────────────────────── */
 .chip-row { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
@@ -559,6 +629,10 @@ p, h1, h2, h3 { margin: 0; }
 }
 
 /* ── 시트 공통 ───────────────────────── */
+#annualDetailWrap { z-index: 64; }
+#annualWrap, #chargeWrap { z-index: 70; }
+#confirmWrap { z-index: 95; }
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -653,7 +727,7 @@ p, h1, h2, h3 { margin: 0; }
   border: 1px solid transparent;
   border-radius: 13px;
   background: var(--soft);
-  font-size: 15px;
+  font-size: 16px;
   color: var(--ink);
   outline: 0;
   transition: border-color .15s ease, background .15s ease;
@@ -697,7 +771,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -742,7 +816,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
 .annual-label.mt { margin-top: 13px; }
 .annual .input, .annual .input-money { background: #fff; border-color: #E7ECF3; }
 .annual-dates { gap: 6px; }
-.annual-dates .input { flex: 1; min-width: 0; padding: 0 10px; font-size: 14px; }
+.annual-dates .input { flex: 1; min-width: 0; padding: 0 10px; font-size: 16px; }
 .date-dash { flex: none; color: var(--ink-4); font-weight: 700; }
 .annual .chip-row { margin-top: 10px; }
 .annual .chip-row button { background: #fff; border: 1px solid #E4EAF2; padding: 6px 12px; font-size: 12px; }
@@ -780,6 +854,38 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
 .detail-v .annual-dday { display: inline-block; margin-left: 5px; vertical-align: 1px; }
 .detail-cost-tag { margin-left: 9px; font-size: 11.5px; font-weight: 800; color: #6B4EE6; letter-spacing: 0; }
 .pay-annual { background: #EEE9FF; color: #6B4EE6; }
+
+/* ── 연간권 선택 칩 (진료 입력) ───────────────────────── */
+.annual-add {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: #fff;
+  border: 1px solid #E4EAF2;
+  color: #5B3FD6;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.annual-add:active { background: #EEE9FF; }
+.annual-picks { margin-top: 10px; flex-wrap: wrap; overflow: visible; }
+.annual .calc { line-height: 1.45; }
+.annual .calc strong { font-weight: 800; }
+.annual .chip-row button[aria-selected="true"] { background: #EEE9FF; border-color: #D9CDFF; color: #5B3FD6; }
+.annual-picks .pick-dday { margin-left: 4px; font-size: 10.5px; font-weight: 800; color: #6B4EE6; }
+.annual-picks .pick-dday.expired { color: var(--ink-4); }
+.annual .annual-hint + .calc:not(:empty) { margin-top: 8px; }
+.annual-bar { margin-top: 14px; }
+.annual-bar .bar-fill { background: linear-gradient(90deg, #9B7BF0, #6B4EE6); }
+.annual-bar .bar-fill.low { background: linear-gradient(90deg, #FFA14E, var(--warn)); }
+.annual-bar .bar-fill.empty { background: var(--ink-4); }
+.annual-history { margin-top: 4px; }
+
+/* ── 금액 빠른 버튼 ───────────────────────── */
+.chip-reset { background: #fff !important; color: var(--ink-3) !important; box-shadow: inset 0 0 0 1px var(--line); font-weight: 700 !important; }
+.chip-reset:active { color: var(--ink) !important; }
+.chip-note { margin-top: 7px; font-size: 11.5px; font-weight: 600; color: var(--ink-4); }
+.annual .chip-note { color: var(--ink-4); }
 
 /* ── 사진 ───────────────────────── */
 .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }

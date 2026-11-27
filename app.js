@@ -4,6 +4,7 @@
    모든 기록은 이 기기의 localStorage 에만 저장됩니다. 서버 전송 없음. */
 
 const KEY = 'hospitalnote.v1';
+const UI_KEY = 'hospitalnote.ui';
 const MAX_PHOTOS = 2;
 const MAX_PHOTO_PX = 900;
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -11,9 +12,16 @@ const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
+/* id 생성기 — 저장 데이터를 읽는 시점에도 쓸 수 있게 맨 위에 둔다. */
+let seq = 0;
+function uid(prefix) {
+  seq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${seq}`;
+}
+
 /* ── 저장 ───────────────────────── */
 function blankState() {
-  return { version: 1, pools: [], visits: [] };
+  return { version: 2, pools: [], annuals: [], visits: [] };
 }
 
 function load() {
@@ -22,9 +30,10 @@ function load() {
     if (!raw) return blankState();
     const data = JSON.parse(raw);
     if (!data || typeof data !== 'object') return blankState();
-    const pools = Array.isArray(data.pools) ? data.pools : [];
-    const visits = Array.isArray(data.visits) ? data.visits : [];
-    return { version: 1, pools: normalisePools(pools), visits: normaliseVisits(visits) };
+    const pools = normalisePools(Array.isArray(data.pools) ? data.pools : []);
+    const annuals = normaliseAnnuals(Array.isArray(data.annuals) ? data.annuals : []);
+    const visits = normaliseVisits(Array.isArray(data.visits) ? data.visits : []);
+    return { version: 2, pools, annuals: adoptLegacyAnnuals(annuals, visits), visits };
   } catch (err) {
     return blankState();
   }
@@ -62,10 +71,11 @@ function normaliseVisits(visits) {
       hospital: String(v.hospital || '').slice(0, 60),
       item: String(v.item || '').slice(0, 80),
       cost: Math.max(0, Math.round(Number(v.cost) || 0)),
-      annualCost: Math.max(0, Math.round(Number(v.annualCost) || 0)),
+      annualCost: Math.max(0, Math.round(Number(v.annualCost != null ? v.annualCost : v.annualAmount) || 0)),
       annualStart: String(v.annualStart || ''),
       annualEnd: String(v.annualEnd || ''),
-      payMode: v.payMode === 'oneoff' ? 'oneoff' : 'pool',
+      annualId: v.annualId ? String(v.annualId) : null,
+      payMode: v.payMode === 'oneoff' ? 'oneoff' : v.payMode === 'annual' ? 'annual' : 'pool',
       poolId: v.poolId ? String(v.poolId) : null,
       reimb: ['none', 'pending', 'done'].includes(v.reimb) ? v.reimb : 'none',
       nextDate: String(v.nextDate || ''),
@@ -75,6 +85,54 @@ function normaliseVisits(visits) {
       createdAt: Number(v.createdAt) || Date.now(),
       updatedAt: Number(v.updatedAt) || Number(v.createdAt) || Date.now(),
     }));
+}
+
+function normaliseAnnuals(annuals) {
+  return annuals
+    .filter((a) => a && typeof a === 'object')
+    .map((a) => ({
+      id: String(a.id || uid('annual')),
+      name: String(a.name || '연간 결제권').slice(0, 30),
+      base: Math.max(0, Math.round(Number(a.base != null ? a.base : a.amount) || 0)),
+      startDate: String(a.startDate || todayISO()),
+      endDate: String(a.endDate || ''),
+      topups: (Array.isArray(a.topups) ? a.topups : [])
+        .filter((t) => t && typeof t === 'object')
+        .map((t) => ({
+          id: String(t.id || uid('topup')),
+          amount: Math.max(0, Math.round(Number(t.amount) || 0)),
+          date: String(t.date || todayISO()),
+          memo: String(t.memo || '').slice(0, 60),
+          createdAt: Number(t.createdAt) || Date.now(),
+        })),
+      createdAt: Number(a.createdAt) || Date.now(),
+    }));
+}
+
+/* v2·v3 기록에 annualCost(annualAmount) 로 남아 있던 연간권 금액을 실제 차감 가능한 연간권으로 이어 준다. */
+function adoptLegacyAnnuals(annuals, visits) {
+  visits.forEach((v) => {
+    const cost = Number(v.annualCost) || 0;
+    if (cost <= 0) return;
+    if (v.annualId && annuals.some((a) => a.id === v.annualId)) return;
+    const start = v.annualStart || v.date || todayISO();
+    const end = v.annualEnd || '';
+    let pass = annuals.find((a) => a.base === cost && a.startDate === start && a.endDate === end);
+    if (!pass) {
+      pass = {
+        id: uid('annual'),
+        name: `${v.hospital ? `${v.hospital} ` : ''}연간권`.slice(0, 30),
+        base: cost,
+        startDate: start,
+        endDate: end,
+        topups: [],
+        createdAt: v.createdAt || Date.now(),
+      };
+      annuals.push(pass);
+    }
+    v.annualId = pass.id;
+  });
+  return annuals;
 }
 
 const state = load();
@@ -90,12 +148,6 @@ function save() {
 }
 
 /* ── 작은 도구들 ───────────────────────── */
-let seq = 0;
-function uid(prefix) {
-  seq += 1;
-  return `${prefix}-${Date.now().toString(36)}-${seq}`;
-}
-
 function pad2(n) { return String(n).padStart(2, '0'); }
 function todayISO() {
   const d = new Date();
@@ -255,7 +307,73 @@ function balanceForVisit(visitId) {
     const hit = ledger(pool).find((e) => e.type === 'visit' && e.id === visitId);
     if (hit) return hit.balance;
   }
+  for (const pass of state.annuals) {
+    const hit = annualLedger(pass).find((e) => e.type === 'visit' && e.id === visitId);
+    if (hit) return hit.balance;
+  }
   return null;
+}
+
+/* ── 연간 결제권 계산 ───────────────────────── */
+function annualById(id) { return state.annuals.find((a) => a.id === id) || null; }
+
+function annualCharged(pass) {
+  return (pass.topups || []).reduce((sum, t) => sum + t.amount, 0);
+}
+function annualTotal(pass) {
+  return (Number(pass.base) || 0) + annualCharged(pass);
+}
+function annualSpent(pass) {
+  return state.visits
+    .filter((v) => v.payMode === 'annual' && v.annualId === pass.id)
+    .reduce((sum, v) => sum + v.cost, 0);
+}
+function annualRemaining(pass) {
+  return annualTotal(pass) - annualSpent(pass);
+}
+function balanceForAnnualVisit(visitId) {
+  for (const pass of state.annuals) {
+    const hit = annualLedger(pass).find((e) => e.type === 'visit' && e.id === visitId);
+    if (hit) return hit.balance;
+  }
+  return null;
+}
+function allAnnualRemaining() { return state.annuals.reduce((s, a) => s + annualRemaining(a), 0); }
+
+function annualLedger(pass) {
+  const events = [];
+  if (pass.base > 0) {
+    events.push({
+      type: 'base', date: pass.startDate || todayISO(), time: '00:00',
+      createdAt: 0, amount: pass.base, label: '처음 등록',
+    });
+  }
+  (pass.topups || []).forEach((t) => {
+    events.push({
+      type: 'charge', id: t.id, date: t.date, time: '00:00',
+      createdAt: t.createdAt, amount: t.amount, memo: t.memo || '금액 추가',
+    });
+  });
+  state.visits
+    .filter((v) => v.payMode === 'annual' && v.annualId === pass.id && v.cost > 0)
+    .forEach((v) => {
+      events.push({
+        type: 'visit', id: v.id, date: v.date, time: timeLabel(v.time) || '00:00',
+        createdAt: v.createdAt, amount: -v.cost, visit: v,
+      });
+    });
+  events.sort((a, b) => {
+    const ka = `${a.date} ${a.time || '00:00'}`;
+    const kb = `${b.date} ${b.time || '00:00'}`;
+    if (ka !== kb) return ka < kb ? -1 : 1;
+    return (a.createdAt || 0) - (b.createdAt || 0);
+  });
+  let balance = 0;
+  events.forEach((e) => {
+    balance += e.amount;
+    e.balance = balance;
+  });
+  return events;
 }
 
 function nextAppointment() {
@@ -272,24 +390,69 @@ function nextAppointment() {
 
 function activePool() {
   if (!state.pools.length) return null;
-  return poolById(ui.poolId) || state.pools[0];
+  const pick = poolById(ui.voucherId);
+  return pick || state.pools[0];
 }
+
+/* 지금 고른 충전 수단 — 일반 사용가능액 또는 연간 결제권 */
+function activeVoucher() {
+  if (ui.voucherId) {
+    const pool = poolById(ui.voucherId);
+    if (pool) return { kind: 'pool', data: pool };
+    const pass = annualById(ui.voucherId);
+    if (pass) return { kind: 'annual', data: pass };
+  }
+  if (state.pools.length) return { kind: 'pool', data: state.pools[0] };
+  if (state.annuals.length) return { kind: 'annual', data: state.annuals[0] };
+  return null;
+}
+
+function allVouchersRemaining() { return allRemaining() + allAnnualRemaining(); }
 
 /* ── 화면 상태 ───────────────────────── */
 const ui = {
-  poolId: null,
-  historyOpen: false,
+  voucherId: null,
   target: 'all',
   mode: 'all',
   q: '',
+  summaryOpen: true,
+  poolsOpen: true,
 };
+
+/* 화면 취향(카드 접힘)은 기록과 따로 저장해 새로고침해도 그대로 둔다. */
+function readUiPrefs() {
+  try {
+    const raw = localStorage.getItem(UI_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    return {
+      summaryOpen: !(data && data.summaryOpen === false),
+      poolsOpen: !(data && data.poolsOpen === false),
+    };
+  } catch (err) {
+    return { summaryOpen: true, poolsOpen: true };
+  }
+}
+function writeUiPrefs() {
+  try {
+    localStorage.setItem(UI_KEY, JSON.stringify({
+      summaryOpen: ui.summaryOpen,
+      poolsOpen: ui.poolsOpen,
+    }));
+  } catch (err) {
+    /* 저장 실패해도 화면은 그대로 동작 */
+  }
+}
 
 let form = null;          // 진료 입력 중인 값
 let detailId = null;      // 열린 상세
-let chargingPoolId = null;
+let chargingTarget = { kind: 'pool', id: null };
 let chargeAmount = 0;
 let editingPoolId = null;
 let poolDraftAmount = 0;
+let editingAnnualId = null;
+let annualDraftAmount = 0;
+let annualDetailId = null;
+let annualFromVisit = false;
 let confirmAction = null;
 
 /* ── 렌더 ───────────────────────── */
@@ -312,30 +475,50 @@ function renderFilters() {
 }
 
 function renderPools() {
-  const pools = state.pools;
-  const has = pools.length > 0;
+  const has = state.pools.length + state.annuals.length > 0;
+  const open = ui.poolsOpen;
+  $('#poolContent').hidden = !open;
+
+  const chip = $('#poolChip');
+  chip.hidden = open || !has;
+  chip.textContent = has ? `남은 금액 ${won(allVouchersRemaining())}` : '';
+  $('#poolToggle').setAttribute('aria-expanded', String(open));
+  $('#chargeBtn').hidden = !has;
+
   $('#poolEmpty').hidden = has;
   $('#poolBody').hidden = !has;
-  $('#chargeBtn').hidden = !has;
-  $('#poolTabs').hidden = !has;
-
-  if (!has) {
-    $('#poolTabs').innerHTML = '';
+  if (!open || !has) {
+    if (!has) {
+      $('#poolTabs').innerHTML = '';
+      $('#poolBody').hidden = true;
+      $('#poolEmpty').hidden = false;
+    }
     return;
   }
 
-  if (!poolById(ui.poolId)) ui.poolId = pools[0].id;
-  const pool = activePool();
-  const total = poolTotal(pool);
-  const spent = poolSpent(pool);
+  const voucher = activeVoucher();
+  if (!voucher) return;
+  ui.voucherId = voucher.data.id;
+  const isAnnual = voucher.kind === 'annual';
+  const total = isAnnual ? annualTotal(voucher.data) : poolTotal(voucher.data);
+  const spent = isAnnual ? annualSpent(voucher.data) : poolSpent(voucher.data);
   const remain = total - spent;
 
-  $('#poolTabs').innerHTML = pools.map((p) => `
+  $('#poolTabs').innerHTML = state.pools.map((p) => `
     <button type="button" class="pool-tab" role="tab" data-pool="${esc(p.id)}"
-      aria-selected="${p.id === pool.id}">${esc(p.name)}</button>
-  `).join('') + `
+      aria-selected="${!isAnnual && p.id === voucher.data.id}">${esc(p.name)}</button>
+  `).join('') + state.annuals.map((a) => {
+    const st = annualStatus(a.endDate);
+    return `
+    <button type="button" class="pool-tab annual-tab" role="tab" data-annual-tab="${esc(a.id)}"
+      aria-selected="${isAnnual && a.id === voucher.data.id}">🎫 ${esc(a.name)}${st ? ` · ${esc(st.label)}` : ''}</button>`;
+  }).join('') + `
     <button type="button" class="pool-tab add" data-pool-add="1">＋ 추가</button>
   `;
+
+  $('#poolTotalLabel').textContent = isAnnual ? '총 금액' : '총 사용가능액';
+  $('#poolTotal').textContent = won(total);
+  $('#poolSpent').textContent = won(spent);
 
   const remainEl = $('#poolRemain');
   remainEl.textContent = won(remain);
@@ -348,26 +531,38 @@ function renderPools() {
   bar.classList.toggle('empty', pct <= 0);
   $('#poolBarWrap').setAttribute('aria-valuenow', String(Math.round(pct)));
 
-  $('#poolTotal').textContent = won(total);
-  $('#poolSpent').textContent = won(spent);
+  const period = $('#poolPeriod');
+  if (isAnnual) {
+    const st = annualStatus(voucher.data.endDate);
+    const range = voucher.data.endDate
+      ? `${fmtDot(voucher.data.startDate)} ~ ${fmtDot(voucher.data.endDate)}`
+      : (voucher.data.startDate ? `${fmtDot(voucher.data.startDate)} ~` : '기간 미정');
+    period.hidden = false;
+    period.textContent = `${voucher.data.name} · ${range}${st ? ` · ${st.label}` : ''}`;
+  } else {
+    period.hidden = true;
+    period.textContent = '';
+  }
 
   const warn = $('#poolWarn');
   if (remain < 0) {
     warn.hidden = false;
-    warn.textContent = `총 사용가능액보다 ${won(-remain)} 더 썼어요.`;
+    warn.textContent = isAnnual
+      ? `연간권 금액보다 ${won(-remain)} 더 썼어요.`
+      : `총 사용가능액보다 ${won(-remain)} 더 썼어요.`;
   } else {
     warn.hidden = true;
   }
 
-  $('#historyToggle').setAttribute('aria-expanded', String(ui.historyOpen));
-  $('#poolHistory').hidden = !ui.historyOpen;
-  $('#poolLinks').hidden = !ui.historyOpen;
-  renderHistory(pool);
+  $('#poolDetail').hidden = !isAnnual;
+  $('#poolDetailDot').hidden = !isAnnual;
+  $('#poolEdit').textContent = isAnnual ? '기간·금액 수정' : '이름·처음 금액 수정';
+  renderHistory(voucher);
 }
 
-function renderHistory(pool) {
+function renderHistory(voucher) {
   const list = $('#poolHistory');
-  const events = ledger(pool).slice().reverse();
+  const events = (voucher.kind === 'annual' ? annualLedger(voucher.data) : ledger(voucher.data)).slice().reverse();
   if (!events.length) {
     list.innerHTML = '<li class="history-empty">아직 충전·사용 내역이 없어요</li>';
     return;
@@ -389,7 +584,9 @@ function renderHistory(pool) {
         </li>`;
     }
     const label = e.type === 'base' ? '처음 등록' : (e.memo || '금액 추가');
-    const when = e.type === 'base' ? '사용가능액 시작' : `${fmtMD(e.date)} 충전`;
+    const when = e.type === 'base'
+      ? (voucher.kind === 'annual' ? '연간권 시작' : '사용가능액 시작')
+      : `${fmtMD(e.date)} 충전`;
     return `
       <li class="history-item charge">
         <span class="history-icon" aria-hidden="true">＋</span>
@@ -426,7 +623,8 @@ function renderNext() {
 }
 
 function renderSummary() {
-  $('#sumRemain').textContent = won(allRemaining());
+  const remain = allRemaining();
+  $('#sumRemain').textContent = won(remain);
   $('#sumTotal').textContent = won(allTotal());
   const oneoff = state.visits
     .filter((v) => v.payMode === 'oneoff')
@@ -434,6 +632,13 @@ function renderSummary() {
   $('#sumOneoff').textContent = won(oneoff);
   const pending = state.visits.filter((v) => v.reimb === 'pending').length;
   $('#sumUnclaimed').textContent = `${pending}건`;
+
+  const open = ui.summaryOpen;
+  $('#summaryToggle').setAttribute('aria-expanded', String(open));
+  $('#summaryGrid').hidden = !open;
+  const chip = $('#summaryChip');
+  chip.hidden = open;
+  chip.textContent = `남은 사용가능액 ${won(remain)}`;
 }
 
 function filteredVisits() {
@@ -472,13 +677,17 @@ function renderList() {
 
 function visitCard(v) {
   const pool = v.poolId ? poolById(v.poolId) : null;
-  const bal = v.payMode === 'pool' ? balanceForVisit(v.id) : null;
+  const annualPass = v.annualId ? annualById(v.annualId) : null;
+  const bal = v.payMode === 'pool'
+    ? balanceForVisit(v.id)
+    : v.payMode === 'annual' ? balanceForAnnualVisit(v.id) : null;
   const annual = hasAnnual(v);
-  const annualOnly = annual && v.cost === 0;
+  const annualOnly = annual && v.cost === 0 && v.payMode !== 'annual';
   const totalLabel = annualOnly ? v.annualCost : v.cost;
   const payLabel = annualOnly
-    ? '연간 결제권'
-    : v.payMode === 'pool' ? '차감' : '일회성';
+    ? '연간권 등록'
+    : v.payMode === 'annual' ? '연간권 차감'
+      : v.payMode === 'pool' ? '차감' : '일회성';
   const reimbTag = v.reimb === 'pending'
     ? '<span class="reimb-tag pending">실비 청구 전</span>'
     : v.reimb === 'done'
@@ -487,7 +696,11 @@ function visitCard(v) {
 
   const foot = [];
   if (!annualOnly) {
-    if (v.payMode === 'pool' && bal !== null) {
+    if (v.payMode === 'annual' && bal !== null) {
+      foot.push(`<span class="bal">잔액 ${won(bal)}</span>`);
+    } else if (v.payMode === 'annual') {
+      foot.push(`<span class="bal">${esc(annualPass ? annualPass.name : '연간권')}</span>`);
+    } else if (v.payMode === 'pool' && bal !== null) {
       foot.push(`<span class="bal">잔액 ${won(bal)}</span>`);
     } else if (v.payMode === 'pool') {
       foot.push('<span class="bal">사용가능액</span>');
@@ -518,7 +731,7 @@ function visitCard(v) {
           </span>
           <span class="visit-cost">
             <strong>${comma(totalLabel)}원</strong>
-            <span class="pay ${annualOnly ? 'pay-annual' : v.payMode === 'pool' ? 'pay-pool' : 'pay-oneoff'}">${payLabel}</span>
+            <span class="pay ${annualOnly || v.payMode === 'annual' ? 'pay-annual' : v.payMode === 'pool' ? 'pay-pool' : 'pay-oneoff'}">${payLabel}</span>
           </span>
         </span>
         ${annualBoxHTML(v, annualOnly)}
@@ -575,7 +788,17 @@ function openVisit(id) {
   const edit = id ? state.visits.find((v) => v.id === id) : null;
   if (edit) {
     form = { ...edit, photos: [...edit.photos] };
+    // 기록에 연결됐던 사용가능액·연간권을 지운 경우엔 남아 있는 것으로 바꿔 준다.
+    if (form.payMode === 'pool' && !poolById(form.poolId)) {
+      form.poolId = state.pools.length ? state.pools[0].id : null;
+      if (!form.poolId) form.payMode = 'oneoff';
+    }
+    if (form.payMode === 'annual' && !annualById(form.annualId)) {
+      form.annualId = state.annuals.length ? state.annuals[0].id : null;
+      if (!form.annualId) form.payMode = state.pools.length ? 'pool' : 'oneoff';
+    }
   } else {
+    const payMode = state.pools.length ? 'pool' : (state.annuals.length ? 'annual' : 'oneoff');
     form = {
       id: null,
       target: 'me',
@@ -587,7 +810,8 @@ function openVisit(id) {
       annualCost: 0,
       annualStart: '',
       annualEnd: '',
-      payMode: state.pools.length ? 'pool' : 'oneoff',
+      annualId: payMode === 'annual' && state.annuals.length ? state.annuals[0].id : null,
+      payMode,
       poolId: activePool() ? activePool().id : null,
       reimb: 'none',
       nextDate: '',
@@ -602,6 +826,17 @@ function openVisit(id) {
   $('#visitBody').scrollTop = 0;
 }
 
+/* 연간권 카드에서 바로 진료 기록 작성 */
+function openVisitFromAnnual(annualId) {
+  closeAnnualDetail();
+  openVisit(null);
+  if (!form) return;
+  form.payMode = 'annual';
+  form.annualId = annualId;
+  setSeg('#paySeg', 'pay', 'annual');
+  renderPayState();
+}
+
 function fillVisitForm() {
   setSeg('#targetSeg', 'target', form.target);
   $('#fDate').value = form.date || todayISO();
@@ -609,9 +844,6 @@ function fillVisitForm() {
   $('#fHospital').value = form.hospital || '';
   $('#fItem').value = form.item || '';
   $('#fCost').value = form.cost ? comma(form.cost) : '';
-  $('#fAnnualCost').value = form.annualCost ? comma(form.annualCost) : '';
-  $('#fAnnualStart').value = form.annualStart || '';
-  $('#fAnnualEnd').value = form.annualEnd || '';
   setSeg('#paySeg', 'pay', form.payMode);
   setSeg('#reimbSeg', 'reimb', form.reimb);
   $('#fNextDate').value = form.nextDate || '';
@@ -622,7 +854,6 @@ function fillVisitForm() {
   renderPayState();
   renderPhotos();
   renderNextCalc();
-  renderAnnualCalc();
 }
 
 function renderHospitalChips() {
@@ -657,68 +888,110 @@ function formRemaining(pool) {
   return remain;
 }
 
-function renderPayState() {
-  const isPool = form.payMode === 'pool';
-  $('#poolPick').hidden = !isPool;
-  $('#payHint').hidden = isPool;
+/* 수정 중인 기록이 이 연간권에서 이미 차감한 금액은 잔액에 되돌려 놓고 계산한다. */
+function formAnnualRemaining(pass) {
+  let remain = annualRemaining(pass);
+  if (form && form.id) {
+    const old = state.visits.find((v) => v.id === form.id);
+    if (old && old.payMode === 'annual' && old.annualId === pass.id) remain += old.cost;
+  }
+  return remain;
+}
 
-  if (!isPool) {
-    $('#payPreview').textContent = '';
-    return;
-  }
-  const pool = form.poolId ? poolById(form.poolId) : null;
-  const preview = $('#payPreview');
-  if (!pool) {
-    preview.textContent = '사용가능액을 먼저 등록해 주세요.';
-    preview.classList.add('warn');
-    return;
-  }
-  const after = formRemaining(pool) - (Number(form.cost) || 0);
-  if (after < 0) {
-    preview.textContent = `차감 후 잔액 ${won(after)} · 잔액보다 ${won(-after)} 많아요`;
-    preview.classList.add('warn');
+function renderAnnualPick() {
+  const wrap = $('#annualPickChips');
+  const has = state.annuals.length > 0;
+  const selectedId = form && form.payMode === 'annual' ? form.annualId : null;
+  wrap.innerHTML = state.annuals.map((pass) => {
+    const st = annualStatus(pass.endDate);
+    const sel = pass.id === selectedId;
+    return `<button type="button" role="tab" data-pick-annual="${esc(pass.id)}" aria-selected="${sel}">
+      <span aria-hidden="true">🎫</span> ${esc(pass.name)} · ${comma(form ? formAnnualRemaining(pass) : annualRemaining(pass))}원 ${st ? `<span class="pick-dday${st.expired ? ' expired' : ''}">${esc(st.label)}</span>` : ''}
+    </button>`;
+  }).join('');
+  wrap.hidden = !has;
+  $('#annualNone').hidden = has;
+}
+
+function renderPayState() {
+  if (!form) return;
+  const mode = form.payMode;
+  $('#poolPick').hidden = mode !== 'pool';
+
+  const hint = $('#payHint');
+  if (mode === 'oneoff') {
+    hint.hidden = false;
+    hint.textContent = '사용가능액을 건드리지 않고 일회성 병원비로만 기록해요.';
+  } else if (mode === 'annual' && !state.annuals.length) {
+    hint.hidden = false;
+    hint.textContent = '연간 결제권을 먼저 등록해 주세요. 위 ＋ 연간권에서 바로 등록할 수 있어요.';
   } else {
-    preview.textContent = `차감 후 잔액 ${won(after)}`;
-    preview.classList.remove('warn');
+    hint.hidden = true;
   }
+
+  const preview = $('#payPreview');
+  preview.classList.remove('warn');
+  if (mode !== 'pool') {
+    preview.textContent = '';
+  } else {
+    const pool = form.poolId ? poolById(form.poolId) : null;
+    if (!pool) {
+      preview.textContent = '사용가능액을 먼저 등록해 주세요.';
+      preview.classList.add('warn');
+    } else {
+      const after = formRemaining(pool) - (Number(form.cost) || 0);
+      if (after < 0) {
+        preview.textContent = `차감 후 잔액 ${won(after)} · 잔액보다 ${won(-after)} 많아요`;
+        preview.classList.add('warn');
+      } else {
+        preview.textContent = `차감 후 잔액 ${won(after)}`;
+      }
+    }
+  }
+
+  renderAnnualPick();
+  renderAnnualCalc();
 }
 
 function renderAnnualCalc() {
   const el = $('#annualCalc');
+  const legacy = $('#annualLegacy');
   if (!form) {
     el.textContent = '';
     el.classList.remove('warn');
+    if (legacy) legacy.hidden = true;
     return;
   }
-  const cost = Number(form.annualCost) || 0;
-  const start = form.annualStart || '';
-  const end = form.annualEnd || '';
   el.classList.remove('warn');
+  const pass = form.payMode === 'annual' && form.annualId ? annualById(form.annualId) : null;
 
-  if (!start && !end) {
-    el.textContent = cost > 0 ? `연간 결제권 ${won(cost)} · 기간을 적으면 만료일을 세어 드려요` : '';
-    return;
+  if (pass) {
+    const st = annualStatus(pass.endDate);
+    const bits = [pass.name];
+    if (pass.endDate) bits.push(`${fmtDot(pass.startDate)} ~ ${fmtDot(pass.endDate)}`);
+    if (st) bits.push(st.label);
+    const before = formAnnualRemaining(pass);
+    const after = before - (Number(form.cost) || 0);
+    const label = (Number(form.cost) || 0) > 0 ? '차감 후 잔액' : '남은 금액';
+    const over = after < 0 ? ` (잔액보다 ${won(-after)} 많아요)` : '';
+    el.innerHTML = `${esc(bits.join(' · '))}<br><strong>${esc(label)} ${won(after)}</strong>${esc(over)}`;
+    if (after < 0) el.classList.add('warn');
+  } else if (state.annuals.length) {
+    el.textContent = `등록된 연간권 ${state.annuals.length}개 · 남은 금액 합계 ${won(allAnnualRemaining())}`;
+  } else {
+    el.textContent = '';
   }
-  if (start && end && end < start) {
-    el.textContent = '종료일이 시작일보다 빨라요';
-    el.classList.add('warn');
-    return;
+
+  if (legacy) {
+    const cost = Number(form.annualCost) || 0;
+    const hasLegacy = cost > 0 || form.annualStart || form.annualEnd;
+    legacy.hidden = !hasLegacy;
+    if (hasLegacy) {
+      const range = form.annualStart && form.annualEnd
+        ? ` · ${fmtDot(form.annualStart)} ~ ${fmtDot(form.annualEnd)}` : '';
+      legacy.textContent = `이전에 함께 기록한 연간권 ${won(cost)}${range} 정보는 그대로 보관돼요.`;
+    }
   }
-  if (start && !end) {
-    el.textContent = `${fmtDot(start)} ~ · 종료일을 정해 주세요`;
-    return;
-  }
-  if (!start && end) {
-    el.textContent = `~ ${fmtDot(end)} · 시작일을 정해 주세요`;
-    return;
-  }
-  const days = periodDays(start, end);
-  const st = annualStatus(end);
-  const bits = [`${fmtDot(start)} ~ ${fmtDot(end)}`];
-  if (days !== null) bits.push(`${days}일`);
-  if (st) bits.push(st.label);
-  el.textContent = bits.join(' · ');
-  if (st && st.expired) el.classList.add('warn');
 }
 
 function renderNextCalc() {
@@ -806,18 +1079,13 @@ function saveVisit() {
     $('#fHospital').focus();
     return;
   }
+  if (form.payMode === 'annual' && (!form.annualId || !annualById(form.annualId))) {
+    toast('차감할 연간 결제권을 먼저 선택해 주세요.');
+    return;
+  }
   if (form.payMode === 'pool' && (!form.poolId || !poolById(form.poolId))) {
     toast('차감할 사용가능액을 먼저 등록해 주세요.');
     return;
-  }
-  if (form.annualStart && form.annualEnd && form.annualEnd < form.annualStart) {
-    toast('연간 결제권 종료일이 시작일보다 빨라요.');
-    $('#fAnnualEnd').focus();
-    return;
-  }
-  if (!form.annualStart && form.annualEnd) {
-    form.annualStart = form.date || todayISO();
-    $('#fAnnualStart').value = form.annualStart;
   }
   const now = Date.now();
   const record = {
@@ -831,8 +1099,9 @@ function saveVisit() {
     annualCost: Math.max(0, Math.round(Number(form.annualCost) || 0)),
     annualStart: form.annualStart || '',
     annualEnd: form.annualEnd || '',
-    payMode: form.payMode === 'oneoff' ? 'oneoff' : 'pool',
-    poolId: form.payMode === 'oneoff' ? null : form.poolId,
+    annualId: form.annualId || null,
+    payMode: form.payMode === 'oneoff' ? 'oneoff' : form.payMode === 'annual' ? 'annual' : 'pool',
+    poolId: form.payMode === 'pool' ? form.poolId : null,
     reimb: form.reimb,
     nextDate: form.nextDate || '',
     nextTime: form.nextDate ? timeLabel(form.nextTime) : '',
@@ -892,15 +1161,20 @@ function renderDetail() {
   const v = state.visits.find((x) => x.id === detailId);
   if (!v) return;
   const pool = v.poolId ? poolById(v.poolId) : null;
-  const bal = v.payMode === 'pool' ? balanceForVisit(v.id) : null;
+  const annualPass = v.annualId ? annualById(v.annualId) : null;
+  const bal = v.payMode === 'pool'
+    ? balanceForVisit(v.id)
+    : v.payMode === 'annual' ? balanceForAnnualVisit(v.id) : null;
   const annual = hasAnnual(v);
-  const annualOnly = annual && v.cost === 0;
+  const annualOnly = annual && v.cost === 0 && v.payMode !== 'annual';
 
   const tags = [
     `<span class="who ${v.target === 'wife' ? 'who-wife' : 'who-me'}">${whoLabel(v.target)}</span>`,
     annualOnly
-      ? '<span class="pay pay-annual">연간 결제권</span>'
-      : `<span class="pay ${v.payMode === 'pool' ? 'pay-pool' : 'pay-oneoff'}">${v.payMode === 'pool' ? '사용가능액 차감' : '일회성 지출'}</span>`,
+      ? '<span class="pay pay-annual">연간권 등록</span>'
+      : v.payMode === 'annual'
+        ? '<span class="pay pay-annual">연간권 차감</span>'
+        : `<span class="pay ${v.payMode === 'pool' ? 'pay-pool' : 'pay-oneoff'}">${v.payMode === 'pool' ? '사용가능액 차감' : '일회성 지출'}</span>`,
   ];
   if (v.reimb === 'pending') tags.push('<span class="reimb-tag pending">실비 청구 전</span>');
   if (v.reimb === 'done') tags.push('<span class="reimb-tag done">실비 청구 완료</span>');
@@ -910,12 +1184,19 @@ function renderDetail() {
   if (v.cost > 0) {
     rows.push(row('결제 구분', v.payMode === 'pool'
       ? `${esc(pool ? pool.name : '사용가능액')}에서 차감`
-      : '일회성 지출 (사용가능액 그대로)'));
+      : v.payMode === 'annual'
+        ? `${esc(annualPass ? annualPass.name : '연간 결제권')}에서 차감`
+        : '일회성 지출 (사용가능액 그대로)'));
   } else {
     rows.push(row('결제 구분', annual ? '차감 없음 (연간 결제권만 기록)' : '차감 없음', 'muted'));
   }
-  if (v.payMode === 'pool' && v.cost > 0) {
+  if ((v.payMode === 'pool' || v.payMode === 'annual') && v.cost > 0) {
     rows.push(row('차감 후 잔액', bal === null ? '—' : `<span class="hl">${won(bal)}</span>`));
+  }
+  if (v.payMode === 'annual' && annualPass) {
+    const range = annualPass.endDate ? `${fmtDot(annualPass.startDate)} ~ ${fmtDot(annualPass.endDate)}` : '';
+    const st = annualStatus(annualPass.endDate);
+    rows.push(row('연간 결제권', `${esc(annualPass.name)}${range ? `<br><span class="muted">${esc(range)}</span>` : ''}${st ? ` <span class="annual-dday${st.expired ? ' expired' : ''}">${esc(st.label)}</span>` : ''}`));
   }
   if (annual) {
     if (v.annualCost > 0) rows.push(row('연간 결제권', `<span class="hl">${won(v.annualCost)}</span>`));
@@ -1012,8 +1293,7 @@ function savePool() {
       createdAt: Date.now(),
     };
     state.pools.push(pool);
-    ui.poolId = pool.id;
-    ui.historyOpen = false;
+    ui.voucherId = pool.id;
   }
   save();
   hide('#poolWrap');
@@ -1022,36 +1302,75 @@ function savePool() {
   editingPoolId = null;
 }
 
-function deletePool() {
-  const pool = activePool();
-  if (!pool) return;
-  const linked = state.visits.filter((v) => v.payMode === 'pool' && v.poolId === pool.id).length;
-  if (linked > 0) {
-    toast(`이 사용가능액으로 기록한 진료 ${linked}건이 있어 삭제할 수 없어요.`);
+function deleteActiveVoucher() {
+  const voucher = activeVoucher();
+  if (!voucher) return;
+  if (voucher.kind === 'annual') {
+    confirmDeleteAnnual(voucher.data);
     return;
   }
+  const pool = voucher.data;
+  const linked = state.visits.filter((v) => v.payMode === 'pool' && v.poolId === pool.id).length;
   const extra = pool.topups.length ? ` 충전 내역 ${pool.topups.length}건도 함께 지워져요.` : '';
-  askConfirm('사용가능액을 삭제할까요?', `‘${pool.name}’을 목록에서 지웁니다.${extra}`, () => {
+  const keep = linked ? ` 진료 기록 ${linked}건은 그대로 남고 잔액 표시만 사라져요.` : '';
+  askConfirm('사용가능액을 삭제할까요?', `‘${pool.name}’을 목록에서 지웁니다.${extra}${keep}`, () => {
     state.pools = state.pools.filter((p) => p.id !== pool.id);
-    ui.poolId = state.pools.length ? state.pools[0].id : null;
-    ui.historyOpen = false;
+    ui.voucherId = state.pools.length
+      ? state.pools[0].id
+      : (state.annuals.length ? state.annuals[0].id : null);
     save();
     renderAll();
     toast('사용가능액을 삭제했어요');
   });
 }
 
+function confirmDeleteAnnual(pass) {
+  if (!pass) return;
+  const linked = state.visits.filter((v) => v.payMode === 'annual' && v.annualId === pass.id).length;
+  const extra = pass.topups.length ? ` 충전 내역 ${pass.topups.length}건도 함께 지워져요.` : '';
+  const keep = linked ? ` 진료 기록 ${linked}건은 그대로 남고 연간권 차감 표시만 사라져요.` : '';
+  askConfirm('연간권을 삭제할까요?', `‘${pass.name}’을 목록에서 지웁니다.${extra}${keep}`, () => {
+    state.annuals = state.annuals.filter((a) => a.id !== pass.id);
+    if (annualDetailId === pass.id) closeAnnualDetail();
+    ui.voucherId = state.pools.length
+      ? state.pools[0].id
+      : (state.annuals.length ? state.annuals[0].id : null);
+    save();
+    renderAll();
+    toast('연간권을 삭제했어요');
+  });
+}
+
 /* ── 금액 추가(충전) ───────────────────────── */
-function openCharge(id) {
-  const pool = poolById(id) || activePool();
-  if (!pool) {
-    openPoolSheet(null);
-    return;
+function chargeTarget() {
+  return chargingTarget.kind === 'annual'
+    ? annualById(chargingTarget.id)
+    : poolById(chargingTarget.id);
+}
+
+function openCharge(id, kind = 'pool') {
+  if (kind === 'annual') {
+    const pass = annualById(id) || state.annuals[0];
+    if (!pass) {
+      openAnnualSheet(null);
+      return;
+    }
+    chargingTarget = { kind: 'annual', id: pass.id };
+    $('#chargeTitle').textContent = '연간권 금액 추가';
+    $('#chargePoolName').textContent = pass.name;
+    $('#chargeFootNote').textContent = '추가한 금액은 연간권 잔액에 더해져요.';
+  } else {
+    const pool = poolById(id) || activePool();
+    if (!pool) {
+      openPoolSheet(null);
+      return;
+    }
+    chargingTarget = { kind: 'pool', id: pool.id };
+    $('#chargeTitle').textContent = '금액 추가';
+    $('#chargePoolName').textContent = pool.name;
+    $('#chargeFootNote').textContent = '충전한 금액은 총 사용가능액에 더해져요.';
   }
-  chargingPoolId = pool.id;
   chargeAmount = 0;
-  $('#chargeTitle').textContent = '금액 추가';
-  $('#chargePoolName').textContent = pool.name;
   $('#fChargeAmount').value = '';
   $('#fChargeDate').value = todayISO();
   $('#fChargeMemo').value = '';
@@ -1060,24 +1379,27 @@ function openCharge(id) {
 }
 
 function renderChargePreview() {
-  const pool = poolById(chargingPoolId);
-  if (!pool) return;
-  const total = poolTotal(pool) + chargeAmount;
-  const remain = poolRemaining(pool) + chargeAmount;
+  const target = chargeTarget();
+  if (!target) return;
+  const isAnnual = chargingTarget.kind === 'annual';
+  const total = (isAnnual ? annualTotal(target) : poolTotal(target)) + chargeAmount;
+  const remain = (isAnnual ? annualRemaining(target) : poolRemaining(target)) + chargeAmount;
+  const nowTotal = isAnnual ? annualTotal(target) : poolTotal(target);
+  const nowRemain = isAnnual ? annualRemaining(target) : poolRemaining(target);
   $('#chargePreview').textContent = chargeAmount > 0
     ? `추가 후 총 ${won(total)} · 남은 금액 ${won(remain)}`
-    : `지금 총 ${won(poolTotal(pool))} · 남은 금액 ${won(poolRemaining(pool))}`;
+    : `지금 총 ${won(nowTotal)} · 남은 금액 ${won(nowRemain)}`;
 }
 
 function saveCharge() {
-  const pool = poolById(chargingPoolId);
-  if (!pool) return;
+  const target = chargeTarget();
+  if (!target) return;
   if (chargeAmount <= 0) {
     toast('추가할 금액을 넣어 주세요.');
     $('#fChargeAmount').focus();
     return;
   }
-  pool.topups.push({
+  target.topups.push({
     id: uid('topup'),
     amount: Math.round(chargeAmount),
     date: $('#fChargeDate').value || todayISO(),
@@ -1086,26 +1408,209 @@ function saveCharge() {
   });
   save();
   const amount = chargeAmount;
+  const kind = chargingTarget.kind;
   hide('#chargeWrap');
-  ui.poolId = pool.id;
-  ui.historyOpen = true;
+  ui.voucherId = target.id;
   renderAll();
+  if (kind === 'annual' && annualDetailId === target.id) renderAnnualDetail();
   toast(`${won(amount)}을 추가했어요`);
+}
+
+/* ── 연간권 등록·수정 ───────────────────────── */
+function openAnnualSheet(id) {
+  editingAnnualId = id || null;
+  const pass = id ? annualById(id) : null;
+  annualFromVisit = !!form;
+  $('#annualTitle').textContent = pass ? '연간권 수정' : '연간권 등록';
+  $('#fAnnualName').value = pass ? pass.name : (state.annuals.length ? '' : '연간 결제권');
+  annualDraftAmount = pass ? pass.base : 0;
+  $('#fAnnualAmount').value = annualDraftAmount ? comma(annualDraftAmount) : '';
+  const start = pass ? pass.startDate : todayISO();
+  $('#fAnnualStart').value = start;
+  $('#fAnnualEnd').value = pass ? pass.endDate : addMonthsISO(start, 12);
+  renderAnnualSheetCalc();
+  show('#annualWrap');
+}
+
+function renderAnnualSheetCalc() {
+  const el = $('#annualSheetCalc');
+  el.classList.remove('warn');
+  const start = $('#fAnnualStart').value;
+  const end = $('#fAnnualEnd').value;
+  if (start && end && end < start) {
+    el.textContent = '종료일이 시작일보다 빨라요';
+    el.classList.add('warn');
+    return;
+  }
+  const bits = [];
+  if (annualDraftAmount > 0) bits.push(`금액 ${won(annualDraftAmount)}`);
+  if (start && end) {
+    const days = periodDays(start, end);
+    const st = annualStatus(end);
+    bits.push(`${fmtDot(start)} ~ ${fmtDot(end)}`);
+    if (days !== null) bits.push(`${days}일`);
+    if (st) bits.push(st.label);
+    if (st && st.expired) el.classList.add('warn');
+  }
+  el.textContent = bits.join(' · ');
+}
+
+function saveAnnual() {
+  const wasEdit = !!editingAnnualId;
+  const name = ($('#fAnnualName').value || '').trim().slice(0, 30) || '연간 결제권';
+  const amount = Math.max(0, Math.round(annualDraftAmount));
+  const start = $('#fAnnualStart').value || todayISO();
+  const end = $('#fAnnualEnd').value || '';
+  if (end && end < start) {
+    toast('연간권 종료일이 시작일보다 빨라요.');
+    $('#fAnnualEnd').focus();
+    return;
+  }
+  if (!editingAnnualId && amount <= 0) {
+    toast('처음 금액을 넣어 주세요.');
+    $('#fAnnualAmount').focus();
+    return;
+  }
+  let pass;
+  if (editingAnnualId) {
+    pass = annualById(editingAnnualId);
+    if (!pass) return;
+    pass.name = name;
+    pass.base = amount;
+    pass.startDate = start;
+    pass.endDate = end;
+  } else {
+    pass = {
+      id: uid('annual'),
+      name,
+      base: amount,
+      startDate: start,
+      endDate: end,
+      topups: [],
+      createdAt: Date.now(),
+    };
+    state.annuals.push(pass);
+  }
+  save();
+  hide('#annualWrap');
+  editingAnnualId = null;
+  if (annualFromVisit && form) {
+    form.payMode = 'annual';
+    form.annualId = pass.id;
+    setSeg('#paySeg', 'pay', 'annual');
+    renderPayState();
+  }
+  annualFromVisit = false;
+  ui.voucherId = pass.id;
+  renderAll();
+  if (annualDetailId === pass.id) renderAnnualDetail();
+  toast(wasEdit ? '연간권을 수정했어요' : '연간권을 등록했어요');
+}
+
+/* ── 연간권 상세 ───────────────────────── */
+function openAnnualDetail(id) {
+  annualDetailId = id;
+  renderAnnualDetail();
+  show('#annualDetailWrap');
+}
+function closeAnnualDetail() {
+  hide('#annualDetailWrap');
+  annualDetailId = null;
+}
+
+function renderAnnualDetail() {
+  const pass = annualById(annualDetailId);
+  if (!pass) {
+    closeAnnualDetail();
+    return;
+  }
+  const total = annualTotal(pass);
+  const spent = annualSpent(pass);
+  const remain = total - spent;
+  const st = annualStatus(pass.endDate);
+  const pct = total > 0 ? Math.max(0, Math.min(100, (remain / total) * 100)) : 0;
+  const range = pass.endDate
+    ? `${fmtDot(pass.startDate)} ~ ${fmtDot(pass.endDate)}`
+    : (pass.startDate ? `${fmtDot(pass.startDate)} ~` : '기간 미정');
+
+  const events = annualLedger(pass).slice().reverse();
+  const history = events.length
+    ? events.map((e) => {
+      if (e.type === 'visit') {
+        const v = e.visit;
+        return `
+          <li class="history-item visit">
+            <span class="history-icon" aria-hidden="true">🏥</span>
+            <span class="history-copy">
+              <strong>${esc(v.hospital || '진료')}</strong>
+              <small>${esc(fmtMD(v.date))}${timeLabel(v.time) ? ' ' + esc(timeLabel(v.time)) : ''} 차감</small>
+            </span>
+            <span class="history-money">
+              <strong>-${comma(v.cost)}원</strong>
+              <small>잔액 ${comma(e.balance)}원</small>
+            </span>
+          </li>`;
+      }
+      const label = e.type === 'base' ? '처음 등록' : (e.memo || '금액 추가');
+      const when = e.type === 'base' ? '연간권 시작' : `${fmtMD(e.date)} 충전`;
+      return `
+        <li class="history-item charge">
+          <span class="history-icon" aria-hidden="true">＋</span>
+          <span class="history-copy">
+            <strong>${esc(label)}</strong>
+            <small>${esc(when)}</small>
+          </span>
+          <span class="history-money">
+            <strong>+${comma(e.amount)}원</strong>
+            <small>잔액 ${comma(e.balance)}원</small>
+          </span>
+        </li>`;
+    }).join('')
+    : '<li class="history-empty">아직 충전·차감 내역이 없어요</li>';
+
+  $('#annualDetailTitle').textContent = pass.name;
+  $('#annualDetailBody').innerHTML = `
+    <div class="detail-hero">
+      <div class="detail-tags">
+        <span class="pay pay-annual">연간 결제권</span>
+        ${st ? `<span class="annual-dday${st.expired ? ' expired' : ''}">${esc(st.label)}</span>` : ''}
+      </div>
+      <p class="detail-cost">${comma(remain)}원</p>
+      <p class="detail-sub">${esc(pass.name)} · 남은 금액</p>
+      <p class="detail-sub">${esc(range)}</p>
+    </div>
+    <div class="bar annual-bar" role="progressbar" aria-label="남은 금액 비율" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
+      <span class="bar-fill${pct > 0 && pct < 20 ? ' low' : ''}${pct <= 0 ? ' empty' : ''}" style="width:${pct}%"></span>
+    </div>
+    <div class="detail-rows">
+      ${row('총 금액', won(total))}
+      ${row('사용한 금액', won(spent))}
+      ${row('남은 금액', `<span class="hl">${won(remain)}</span>`)}
+    </div>
+    <p class="field-label mt">충전·차감 내역</p>
+    <ul class="history-list annual-history">${history}</ul>
+  `;
+}
+
+function deleteAnnual() {
+  const pass = annualById(annualDetailId);
+  if (pass) confirmDeleteAnnual(pass);
 }
 
 /* ── 백업·복원 ───────────────────────── */
 function openMore() {
   const photos = state.visits.reduce((s, v) => s + v.photos.length, 0);
-  $('#moreInfo').textContent = `사용가능액 ${state.pools.length}개 · 진료 기록 ${state.visits.length}건 · 사진 ${photos}장`;
+  $('#moreInfo').textContent = `사용가능액 ${state.pools.length}개 · 연간권 ${state.annuals.length}개 · 진료 기록 ${state.visits.length}건 · 사진 ${photos}장`;
   show('#moreWrap');
 }
 
 function backup() {
   const payload = {
     app: 'hospital-note',
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     pools: state.pools,
+    annuals: state.annuals,
     visits: state.visits,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -1134,15 +1639,19 @@ async function restoreFrom(file) {
     return;
   }
   const pools = normalisePools(Array.isArray(data.pools) ? data.pools : []);
+  const annuals = normaliseAnnuals(Array.isArray(data.annuals) ? data.annuals : []);
   const visits = normaliseVisits(Array.isArray(data.visits) ? data.visits : []);
   askConfirm(
     '백업으로 복원할까요?',
-    `지금 기록 ${state.visits.length}건이 백업 내용 ${visits.length}건으로 바뀌어요. 사용가능액도 함께 되살아납니다.`,
+    `지금 기록 ${state.visits.length}건이 백업 내용 ${visits.length}건으로 바뀌어요. 사용가능액과 연간권도 함께 되살아납니다.`,
     () => {
       state.pools = pools;
+      state.annuals = adoptLegacyAnnuals(annuals, visits);
       state.visits = visits;
-      ui.poolId = pools.length ? pools[0].id : null;
-      ui.historyOpen = false;
+      ui.voucherId = pools.length
+        ? pools[0].id
+        : (state.annuals.length ? state.annuals[0].id : null);
+      annualDetailId = null;
       ui.target = 'all';
       ui.mode = 'all';
       ui.q = '';
@@ -1196,33 +1705,75 @@ function closeZoom() {
 }
 
 /* ── 이벤트 연결 ───────────────────────── */
+function openAddType() {
+  show('#addTypeWrap');
+}
+function closeAddType() {
+  hide('#addTypeWrap');
+}
+
 function bindEvents() {
-  // 사용가능액 카드
-  $('#chargeBtn').addEventListener('click', () => openCharge(activePool() ? activePool().id : null));
-  $('#poolEmptyAdd').addEventListener('click', () => openPoolSheet(null));
+  // 충전 사용 내역 카드
+  $('#chargeBtn').addEventListener('click', () => {
+    const voucher = activeVoucher();
+    if (voucher) openCharge(voucher.data.id, voucher.kind);
+    else openAddType();
+  });
+  $('#poolEmptyAdd').addEventListener('click', openAddType);
+  $('#poolToggle').addEventListener('click', () => {
+    ui.poolsOpen = !ui.poolsOpen;
+    writeUiPrefs();
+    renderPools();
+  });
   $('#poolTabs').addEventListener('click', (e) => {
     const tab = e.target.closest('[data-pool]');
     if (tab) {
-      ui.poolId = tab.dataset.pool;
+      ui.voucherId = tab.dataset.pool;
       renderPools();
       return;
     }
-    if (e.target.closest('[data-pool-add]')) openPoolSheet(null);
-  });
-  $('#historyToggle').addEventListener('click', () => {
-    ui.historyOpen = !ui.historyOpen;
-    renderPools();
+    const annualTab = e.target.closest('[data-annual-tab]');
+    if (annualTab) {
+      ui.voucherId = annualTab.dataset.annualTab;
+      renderPools();
+      return;
+    }
+    if (e.target.closest('[data-pool-add]')) openAddType();
   });
   $('#poolEdit').addEventListener('click', () => {
-    const pool = activePool();
-    if (pool) openPoolSheet(pool.id);
+    const voucher = activeVoucher();
+    if (!voucher) return;
+    if (voucher.kind === 'annual') openAnnualSheet(voucher.data.id);
+    else openPoolSheet(voucher.data.id);
   });
-  $('#poolDelete').addEventListener('click', deletePool);
+  $('#poolDelete').addEventListener('click', deleteActiveVoucher);
+  $('#poolDetail').addEventListener('click', () => {
+    const voucher = activeVoucher();
+    if (voucher && voucher.kind === 'annual') openAnnualDetail(voucher.data.id);
+  });
+
+  // 추가 종류 선택
+  $('#addTypeClose').addEventListener('click', closeAddType);
+  $('#addTypePool').addEventListener('click', () => {
+    closeAddType();
+    openPoolSheet(null);
+  });
+  $('#addTypeAnnual').addEventListener('click', () => {
+    closeAddType();
+    openAnnualSheet(null);
+  });
 
   // 다음 예약
   $('#nextCard').addEventListener('click', () => {
     const id = $('#nextCard').dataset.visit;
     if (id) openDetail(id);
+  });
+
+  // 전체 요약 접기·펼치기
+  $('#summaryToggle').addEventListener('click', () => {
+    ui.summaryOpen = !ui.summaryOpen;
+    writeUiPrefs();
+    renderSummary();
   });
 
   // 요약 → 실비 미청구 필터
@@ -1320,38 +1871,13 @@ function bindEvents() {
     e.target.value = raw ? comma(form.cost) : '';
     renderPayState();
   });
-  $('#fAnnualCost').addEventListener('input', (e) => {
-    if (!form) return;
-    const raw = digitsOnly(e.target.value);
-    form.annualCost = raw ? Number(raw) : 0;
-    e.target.value = raw ? comma(form.annualCost) : '';
-    renderAnnualCalc();
-  });
-  $('#fAnnualStart').addEventListener('change', (e) => {
-    if (!form) return;
-    form.annualStart = e.target.value;
-    renderAnnualCalc();
-  });
-  $('#fAnnualEnd').addEventListener('change', (e) => {
-    if (!form) return;
-    form.annualEnd = e.target.value;
-    renderAnnualCalc();
-  });
-  $('#annualQuick').addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-months]');
-    if (!b || !form) return;
-    const start = form.annualStart || form.date || todayISO();
-    form.annualStart = start;
-    form.annualEnd = addMonthsISO(start, Number(b.dataset.months));
-    $('#fAnnualStart').value = form.annualStart;
-    $('#fAnnualEnd').value = form.annualEnd;
-    renderAnnualCalc();
-  });
   $('#paySeg').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-pay]');
     if (!b || !form) return;
     form.payMode = b.dataset.pay;
     if (form.payMode === 'pool' && !form.poolId && state.pools.length) form.poolId = state.pools[0].id;
+    if (form.payMode === 'annual' && state.annuals.length
+      && (!form.annualId || !annualById(form.annualId))) form.annualId = state.annuals[0].id;
     setSeg('#paySeg', 'pay', form.payMode);
     renderPoolPick();
     renderPayState();
@@ -1363,6 +1889,15 @@ function bindEvents() {
     renderPoolPick();
     renderPayState();
   });
+  $('#annualPickChips').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-pick-annual]');
+    if (!b || !form) return;
+    form.annualId = b.dataset.pickAnnual;
+    form.payMode = 'annual';
+    setSeg('#paySeg', 'pay', 'annual');
+    renderPayState();
+  });
+  $('#annualAddBtn').addEventListener('click', () => openAnnualSheet(null));
   $('#reimbSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-reimb]');
     if (!b || !form) return;
@@ -1438,6 +1973,12 @@ function bindEvents() {
     renderChargePreview();
   });
   $('#chargeChips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-reset]')) {
+      chargeAmount = 0;
+      $('#fChargeAmount').value = '';
+      renderChargePreview();
+      return;
+    }
     const b = e.target.closest('button[data-amount]');
     if (!b) return;
     chargeAmount += Number(b.dataset.amount);
@@ -1456,12 +1997,64 @@ function bindEvents() {
     renderPoolCalc();
   });
   $('#poolAmountChips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-reset]')) {
+      poolDraftAmount = 0;
+      $('#fPoolAmount').value = '';
+      renderPoolCalc();
+      return;
+    }
     const b = e.target.closest('button[data-amount]');
     if (!b) return;
-    poolDraftAmount = Number(b.dataset.amount);
+    poolDraftAmount = Math.max(0, Math.round(poolDraftAmount + Number(b.dataset.amount)));
     $('#fPoolAmount').value = comma(poolDraftAmount);
     renderPoolCalc();
   });
+
+  // 연간 결제권
+  $('#annualClose').addEventListener('click', () => { hide('#annualWrap'); annualFromVisit = false; });
+  $('#annualSave').addEventListener('click', saveAnnual);
+  $('#fAnnualAmount').addEventListener('input', (e) => {
+    const raw = digitsOnly(e.target.value);
+    annualDraftAmount = raw ? Number(raw) : 0;
+    e.target.value = raw ? comma(annualDraftAmount) : '';
+    renderAnnualSheetCalc();
+  });
+  $('#annualAmountChips').addEventListener('click', (e) => {
+    if (e.target.closest('[data-reset]')) {
+      annualDraftAmount = 0;
+      $('#fAnnualAmount').value = '';
+      renderAnnualSheetCalc();
+      return;
+    }
+    const b = e.target.closest('button[data-amount]');
+    if (!b) return;
+    annualDraftAmount = Math.max(0, Math.round(annualDraftAmount + Number(b.dataset.amount)));
+    $('#fAnnualAmount').value = comma(annualDraftAmount);
+    renderAnnualSheetCalc();
+  });
+  $('#fAnnualStart').addEventListener('change', renderAnnualSheetCalc);
+  $('#fAnnualEnd').addEventListener('change', renderAnnualSheetCalc);
+  $('#annualQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-months]');
+    if (!b) return;
+    const start = $('#fAnnualStart').value || todayISO();
+    $('#fAnnualStart').value = start;
+    $('#fAnnualEnd').value = addMonthsISO(start, Number(b.dataset.months));
+    renderAnnualSheetCalc();
+  });
+  $('#annualDetailClose').addEventListener('click', closeAnnualDetail);
+  $('#annualDetailCharge').addEventListener('click', () => {
+    if (annualDetailId) openCharge(annualDetailId, 'annual');
+  });
+  $('#annualDetailVisit').addEventListener('click', () => {
+    if (annualDetailId) openVisitFromAnnual(annualDetailId);
+  });
+  $('#annualDetailEdit').addEventListener('click', () => {
+    const id = annualDetailId;
+    closeAnnualDetail();
+    openAnnualSheet(id);
+  });
+  $('#annualDetailDelete').addEventListener('click', deleteAnnual);
 
   // 사진 확대
   $('#zoomClose').addEventListener('click', closeZoom);
@@ -1512,13 +2105,15 @@ function bindEvents() {
     if (e.key !== 'Escape') return;
     if (!$('#zoomWrap').hidden) { closeZoom(); return; }
     if (!$('#confirmWrap').hidden) { hide('#confirmWrap'); confirmAction = null; return; }
-    const openSheet = ['#detailWrap', '#visitWrap', '#chargeWrap', '#poolWrap', '#moreWrap']
+    const openSheet = ['#detailWrap', '#visitWrap', '#chargeWrap', '#poolWrap', '#annualWrap', '#annualDetailWrap', '#moreWrap']
       .map((s) => $(s)).find((el) => el && !el.hidden);
     if (openSheet) {
       openSheet.hidden = true;
       updateLock();
       if (openSheet.id === 'detailWrap') detailId = null;
       if (openSheet.id === 'visitWrap') form = null;
+      if (openSheet.id === 'annualWrap') annualFromVisit = false;
+      if (openSheet.id === 'annualDetailWrap') annualDetailId = null;
     }
   });
 }
@@ -1536,7 +2131,12 @@ function esc(value) {
 /* ── 시작 ───────────────────────── */
 function init() {
   bindEvents();
-  ui.poolId = state.pools.length ? state.pools[0].id : null;
+  ui.voucherId = state.pools.length
+    ? state.pools[0].id
+    : (state.annuals.length ? state.annuals[0].id : null);
+  const prefs = readUiPrefs();
+  ui.summaryOpen = prefs.summaryOpen;
+  ui.poolsOpen = prefs.poolsOpen;
   renderAll();
   document.documentElement.dataset.ready = '1';
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -1554,5 +2154,6 @@ window.__hospital = {
   get form() { return form; },
   get ui() { return ui; },
   poolById, poolTotal, poolSpent, poolRemaining, ledger, balanceForVisit,
+  annualById, annualTotal, annualSpent, annualRemaining, annualLedger, balanceForAnnualVisit,
   nextAppointment, activePool, save,
 };
