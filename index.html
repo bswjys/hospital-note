@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=1">
+<link rel="stylesheet" href="./styles.css?v=2">
 </head>
 <body>
 <div class="app" id="app">
@@ -202,14 +202,6 @@
       <section class="field">
         <label class="field-label" for="fItem">진료 항목</label>
         <input id="fItem" class="input" placeholder="예: 산부인과, 초음파" autocomplete="off">
-        <div class="chip-row quick" id="itemChips" aria-label="자주 쓰는 진료 항목">
-          <button type="button" data-item="산부인과">산부인과</button>
-          <button type="button" data-item="내과">내과</button>
-          <button type="button" data-item="치과">치과</button>
-          <button type="button" data-item="초음파">초음파</button>
-          <button type="button" data-item="정밀검사">정밀검사</button>
-          <button type="button" data-item="처방약">처방약</button>
-        </div>
       </section>
 
       <!-- ⑤ 비용 · 결제 구분 -->
@@ -219,6 +211,36 @@
           <input type="text" inputmode="numeric" id="fCost" placeholder="0" autocomplete="off">
           <span>원</span>
         </div>
+
+        <!-- 연간 결제권 -->
+        <div class="annual" id="annualBox">
+          <div class="annual-head">
+            <p class="annual-title">
+              <span class="annual-ico" aria-hidden="true">🎫</span>
+              연간 결제권 <span class="field-aside">선택</span>
+            </p>
+            <span class="annual-flag">사용가능액 차감 없음</span>
+          </div>
+          <label class="annual-label" for="fAnnualCost">연간 결제권 비용</label>
+          <div class="input-money">
+            <input type="text" inputmode="numeric" id="fAnnualCost" placeholder="0" autocomplete="off">
+            <span>원</span>
+          </div>
+          <label class="annual-label mt" for="fAnnualStart">이용 기간</label>
+          <div class="date-row two annual-dates">
+            <input type="date" id="fAnnualStart" class="input" aria-label="연간 결제권 시작일">
+            <span class="date-dash" aria-hidden="true">~</span>
+            <input type="date" id="fAnnualEnd" class="input" aria-label="연간 결제권 종료일">
+          </div>
+          <div class="chip-row quick" id="annualQuick" aria-label="이용 기간 빠른 채움">
+            <button type="button" data-months="12">1년</button>
+            <button type="button" data-months="6">6개월</button>
+            <button type="button" data-months="3">3개월</button>
+          </div>
+          <p class="calc" id="annualCalc"></p>
+          <p class="annual-hint">진료비와 따로 기록되고 사용가능액에서는 차감하지 않아요.</p>
+        </div>
+
         <p class="field-label mt">결제 구분</p>
         <div class="seg seg-lg" id="paySeg" role="tablist" aria-label="결제 구분">
           <button type="button" role="tab" data-pay="pool" aria-selected="true">사용가능액 차감</button>
@@ -330,13 +352,6 @@
     <div class="sheet-body">
       <label class="field-label" for="fPoolName">이름</label>
       <input id="fPoolName" class="input" placeholder="예: 병원 사용가능액" autocomplete="off">
-      <div class="chip-row quick" id="poolPresets" aria-label="사용가능액 이름 예시">
-        <button type="button" data-name="병원 사용가능액">병원 사용가능액</button>
-        <button type="button" data-name="국민행복카드">국민행복카드</button>
-        <button type="button" data-name="치과 선결제">치과 선결제</button>
-        <button type="button" data-name="산정특례">산정특례</button>
-        <button type="button" data-name="안경·렌즈">안경·렌즈</button>
-      </div>
       <label class="field-label mt" for="fPoolAmount" id="poolAmountLabel">처음 금액</label>
       <div class="input-money big">
         <input type="text" inputmode="numeric" id="fPoolAmount" placeholder="0" autocomplete="off">
@@ -401,6 +416,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=1"></script>
+<script src="./app.js?v=2"></script>
 </body>
 </html>

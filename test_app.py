@@ -6,8 +6,11 @@
 검증 항목
   · PWA 자원(manifest·sw·아이콘)과 첫 화면(빈 사용가능액·빈 목록)
   · 사용가능액 100만 설정 → 30만 충전(총 130만) → 진행 막대·충전 내역
-  · 진료 기록: 나/아내, 날짜·진료 시간(지금 버튼), 병원명·최근 병원 칩, 진료 항목 칩
+  · 진료 기록: 나/아내, 날짜·진료 시간(지금 버튼), 병원명·최근 병원 칩
+  · 진료 항목·사용가능액 이름 추천 칩 제거 확인
   · 비용 · 사용가능액 차감(잔액 감소) / 일회성(잔액 불변)
+  · 연간 결제권 비용·이용 기간(1년 빠른 채움·만료 D-day) 기록, 사용가능액 차감 없음
+  · 목록 카드·상세의 연간 결제권 표시, 수정·백업 호환
   · 다음 예약일 → 상단 D-day 카드
   · 실비 청구 상태 · 원터치 전환
   · 영수증 사진 canvas 900px 이하 JPEG 압축 · 2장 제한 · 눌러서 확대
@@ -16,10 +19,11 @@
   · 상세 · 수정(잔액 재계산) · 삭제 · 사용가능액 삭제 차단
   · JSON 백업 내려받기 / 복원(사진 포함)
   · 390 / 1280 가로 넘침 0 · 오프라인 실행 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/01~03
+  · 스크린샷 downloads/hospital_note/01~06
 """
 import asyncio
 import base64
+import calendar
 import io
 import json
 import os
@@ -71,6 +75,19 @@ def full(d):
 
 def weekday(d):
     return "월화수목금토일"[d.weekday()]
+
+
+def dot(d):
+    return f"{d.year:04d}.{d.month:02d}.{d.day:02d}"
+
+
+def add_months(d, months):
+    """앱의 빠른 채움과 같게: 시작일 + N개월 − 1일."""
+    m = d.month - 1 + months
+    y = d.year + m // 12
+    m = m % 12 + 1
+    day = min(d.day, calendar.monthrange(y, m)[1])
+    return date(y, m, day) - timedelta(days=1)
 
 
 # ── 테스트 사진 ─────────────────────────
@@ -161,8 +178,9 @@ async def new_page(browser, width=390, height=844, storage=None, clear=True):
         else None,
     )
     if storage:
+        payload = json.dumps(storage)
         await page.add_init_script(
-            "localStorage.setItem('hospitalnote.v1', " + json.dumps(storage) + ");"
+            "localStorage.setItem('hospitalnote.v1', " + json.dumps(payload) + ");"
         )
     elif clear:
         await page.add_init_script("try { localStorage.clear(); } catch (e) {}")
@@ -228,9 +246,9 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v1", "hospital-note-v1" in sw)
+        check("sw 캐시 이름 hospital-note-v2", "hospital-note-v2" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=1", "styles.css?v=1" in html and "app.js?v=1" in html)
+        check("index ?v=2", "styles.css?v=2" in html and "app.js?v=2" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -253,6 +271,9 @@ async def run():
         check("사용가능액 시트 열림", await page0.is_visible("#poolWrap"))
         check("제목 '사용가능액 추가'", (await page0.inner_text("#poolTitle")) == "사용가능액 추가")
         check("기본 이름 '병원 사용가능액'", (await page0.input_value("#fPoolName")) == "병원 사용가능액")
+        check("사용가능액 이름 추천 칩 제거", await page0.locator("#poolPresets").count() == 0)
+        check("이름 아래에 추천 버튼 없음",
+              await page0.locator('#poolWrap .chip-row button[data-name]').count() == 0)
         await page0.fill("#fPoolAmount", "1000000")
         check("금액 콤마 표시", (await page0.input_value("#fPoolAmount")) == "1,000,000")
         check("처음 금액 미리보기",
@@ -322,14 +343,17 @@ async def run():
               await page0.get_attribute("#poolPickChips button", "aria-selected") == "true")
 
         sels = ["#targetSeg", "#fDate", "#fTime", "#fHospital", "#fItem", "#fCost",
+                "#annualBox", "#fAnnualCost", "#fAnnualStart", "#annualQuick",
                 "#paySeg", "#reimbSeg", "#fNextDate", "#photoGrid", "#fMemo"]
         tops = await page0.evaluate(
             "(sels) => sels.map(s => { const el = document.querySelector(s); return el ? Math.round(el.getBoundingClientRect().top) : null; })",
             sels,
         )
-        check("입력 순서: 대상→날짜→시간→병원→항목→비용→결제→실비→예약→사진→메모",
+        check("입력 순서: 대상→날짜→시간→병원→항목→비용→연간 결제권→결제→실비→예약→사진→메모",
               None not in tops and all(tops[i] < tops[i + 1] for i in range(len(tops) - 1)), str(tops))
-        check("빠른 진료 항목 칩 6개", await page0.locator("#itemChips button").count() == 6)
+        check("진료 항목 추천 칩 제거", await page0.locator("#itemChips").count() == 0)
+        check("진료 항목 아래 추천 버튼 없음",
+              await page0.locator('#visitWrap .chip-row button[data-item]').count() == 0)
 
         await page0.click("#nowBtn")
         await page0.wait_for_timeout(150)
@@ -339,11 +363,34 @@ async def run():
         check("지금 버튼 → 오늘 날짜", (await page0.input_value("#fDate")) == TODAY.isoformat())
 
         await page0.fill("#fHospital", "일산차병원")
-        await page0.click('#itemChips button[data-item="산부인과"]')
-        check("진료 항목 칩 → 입력", (await page0.input_value("#fItem")) == "산부인과")
+        await page0.fill("#fItem", "산부인과")
+        check("진료 항목 직접 입력", (await page0.input_value("#fItem")) == "산부인과")
         await page0.fill("#fCost", "120000")
         check("비용 콤마 표시", (await page0.input_value("#fCost")) == "120,000")
         check("차감 후 잔액 미리보기",
+              (await page0.inner_text("#payPreview")) == "차감 후 잔액 1,180,000원",
+              await page0.inner_text("#payPreview"))
+
+        # 연간 결제권 — 비용 바로 아래, 사용가능액 차감 없음
+        check("연간 결제권 영역 보임", await page0.is_visible("#annualBox"))
+        check("연간 결제권 안내 문구", "차감하지 않아요" in (await page0.inner_text("#annualBox")))
+        await page0.fill("#fAnnualCost", "300000")
+        check("연간 결제권 비용 콤마", (await page0.input_value("#fAnnualCost")) == "300,000")
+        check("기간 없으면 안내", "기간을 적으면" in (await page0.inner_text("#annualCalc")),
+              await page0.inner_text("#annualCalc"))
+        await page0.click('#annualQuick button[data-months="12"]')
+        await page0.wait_for_timeout(180)
+        ann_end = add_months(TODAY, 12)
+        ann_days = (ann_end - TODAY).days
+        check("1년 빠른 채움 시작일", (await page0.input_value("#fAnnualStart")) == TODAY.isoformat(),
+              await page0.input_value("#fAnnualStart"))
+        check("1년 빠른 채움 종료일", (await page0.input_value("#fAnnualEnd")) == ann_end.isoformat(),
+              await page0.input_value("#fAnnualEnd"))
+        ann_calc = await page0.inner_text("#annualCalc")
+        check("연간 결제권 기간 미리보기",
+              dot(TODAY) in ann_calc and dot(ann_end) in ann_calc and "365일" in ann_calc, ann_calc)
+        check("연간 결제권 D-day 미리보기", f"D-{ann_days}" in ann_calc, ann_calc)
+        check("연간 결제권은 차감 미리보기와 별개",
               (await page0.inner_text("#payPreview")) == "차감 후 잔액 1,180,000원",
               await page0.inner_text("#payPreview"))
 
@@ -404,8 +451,14 @@ async def run():
         check("카드 잔액 1,180,000", "잔액 1,180,000원" in card, card)
         check("카드에 진료 시간", got_time in card, card)
         check("카드 사진 1", "사진 1" in card, card)
+        check("카드 연간 결제권", "연간 결제권" in card and "300,000원" in card, card)
+        check("카드 연간 결제권 기간", f"{dot(TODAY)} ~ {dot(ann_end)}" in card, card)
+        check("카드 연간 결제권 D-day", f"D-{ann_days}" in card, card)
         check("차감 후 남은 금액 118만", (await page0.inner_text("#poolRemain")) == "1,180,000원")
         check("사용한 금액 12만", (await page0.inner_text("#poolSpent")) == "120,000원")
+        check("연간 결제권은 사용가능액에서 안 빠짐",
+              (await page0.inner_text("#poolSpent")) == "120,000원",
+              await page0.inner_text("#poolSpent"))
         bar = await page0.evaluate("parseFloat(document.getElementById('poolBar').style.width)")
         check("진행 막대 90.8% 근처", 89.5 <= bar <= 92.0, f"{bar}%")
         history = await page0.inner_text("#poolHistory")
@@ -429,6 +482,10 @@ async def run():
         check("저장 실비 청구 전", v1["reimb"] == "pending", str(v1["reimb"]))
         check("저장 다음 예약", v1["nextDate"] == NEXT_DATE.isoformat(), str(v1.get("nextDate")))
         check("저장 사진 1장", len(v1["photos"]) == 1 and v1["photos"][0].startswith("data:image/jpeg"))
+        check("저장 연간 결제권 비용", v1.get("annualCost") == 300000, str(v1.get("annualCost")))
+        check("저장 연간 결제권 기간",
+              v1.get("annualStart") == TODAY.isoformat() and v1.get("annualEnd") == ann_end.isoformat(),
+              f"{v1.get('annualStart')} ~ {v1.get('annualEnd')}")
 
         # ─────────────────────────────────────────────
         print("\n[5] 일회성 지출 — 잔액 불변")
@@ -444,7 +501,7 @@ async def run():
         await page0.fill("#fDate", YESTERDAY.isoformat())
         await page0.fill("#fTime", "14:20")
         await page0.fill("#fHospital", "미소치과")
-        await page0.click('#itemChips button[data-item="치과"]')
+        await page0.fill("#fItem", "치과 스케일링")
         await page0.fill("#fCost", "80000")
         await page0.click('#paySeg button[data-pay="oneoff"]')
         await page0.wait_for_timeout(150)
@@ -478,8 +535,8 @@ async def run():
         await page0.wait_for_timeout(200)
         check("두 번째 등록 제목", (await page0.inner_text("#poolTitle")) == "사용가능액 추가")
         check("두 번째는 이름 비어 있음", (await page0.input_value("#fPoolName")) == "")
-        await page0.click('#poolPresets button[data-name="국민행복카드"]')
-        check("이름 예시 칩", (await page0.input_value("#fPoolName")) == "국민행복카드")
+        await page0.fill("#fPoolName", "국민행복카드")
+        check("이름 직접 입력", (await page0.input_value("#fPoolName")) == "국민행복카드")
         await page0.click('#poolAmountChips button[data-amount="500000"]')
         check("처음 금액 50만", (await page0.input_value("#fPoolAmount")) == "500,000")
         await page0.click("#poolSave")
@@ -503,7 +560,7 @@ async def run():
         await open_form(page0)
         await page0.click('#targetSeg button[data-target="wife"]')
         await page0.fill("#fHospital", "고양여성병원")
-        await page0.click('#itemChips button[data-item="초음파"]')
+        await page0.fill("#fItem", "초음파")
         await page0.fill("#fCost", "50000")
         check("사용가능액 칩 2개", await page0.locator("#poolPickChips button").count() == 2)
         await page0.click(f'#poolPickChips button[data-pick-pool="{pool2["id"]}"]')
@@ -624,6 +681,11 @@ async def run():
         check("대상 유지", await page0.get_attribute('#targetSeg button[data-target="me"]', "aria-selected") == "true")
         check("결제 유지", await page0.get_attribute('#paySeg button[data-pay="pool"]', "aria-selected") == "true")
         check("사진 유지", await page0.locator(".photo-cell").count() == 1)
+        check("연간 결제권 비용 유지", (await page0.input_value("#fAnnualCost")) == "300,000",
+              await page0.input_value("#fAnnualCost"))
+        check("연간 결제권 기간 유지", (await page0.input_value("#fAnnualEnd")) == ann_end.isoformat())
+        check("연간 결제권 D-day 다시 계산", f"D-{ann_days}" in (await page0.inner_text("#annualCalc")),
+              await page0.inner_text("#annualCalc"))
         check("다음 예약 유지", (await page0.input_value("#fNextDate")) == NEXT_DATE.isoformat())
         await page0.fill("#fCost", "130000")
         check("수정 시 차감 후 잔액 다시 계산",
@@ -641,6 +703,7 @@ async def run():
         edited = [c for c in cards if "일산차병원" in c][0]
         check("수정 비용 반영", "130,000원" in edited, edited)
         check("수정 잔액 반영", "잔액 1,170,000원" in edited, edited)
+        check("수정해도 연간 결제권 유지", "연간 결제권" in edited and "300,000원" in edited, edited)
         history = await page0.inner_text("#poolHistory")
         check("내역 차감 -130,000", "-130,000원" in history, history[:260])
         check("내역 잔액 1,170,000", "잔액 1,170,000원" in history, history[:260])
@@ -708,6 +771,9 @@ async def run():
             check("백업 진료 2건", len(data.get("visits", [])) == 2)
             check("백업에 충전 내역", len(data["pools"][0].get("topups", [])) == 1)
             check("백업에 사진 포함", any(v.get("photos") for v in data["visits"]))
+            v1b = [v for v in data["visits"] if v["hospital"] == "일산차병원"][0]
+            check("백업에 연간 결제권", v1b.get("annualCost") == 300000
+                  and v1b.get("annualEnd") == ann_end.isoformat(), str(v1b)[:200])
             check("백업 후 시트 닫힘", await page0.is_hidden("#moreWrap"))
         except Exception as exc:
             check("백업 내려받기", False, str(exc))
@@ -734,10 +800,180 @@ async def run():
             check("복원 비용 13만", v1r["cost"] == 130000, str(v1r["cost"]))
             check("복원 실비 완료", v1r["reimb"] == "done", str(v1r["reimb"]))
             check("복원 사진 동일", v1r["photos"][0] == stored)
+            check("복원 연간 결제권",
+                  v1r.get("annualCost") == 300000 and v1r.get("annualEnd") == ann_end.isoformat(),
+                  f"{v1r.get('annualCost')} ~ {v1r.get('annualEnd')}")
             check("복원 사용가능액 2개", len(st["pools"]) == 2)
 
             # ─────────────────────────────────────────
-            print("\n[12] 390 / 1280 레이아웃 · 스크린샷")
+            print("\n[12] 연간 결제권 전용 화면 — 카드·상세·입력")
+            anchor_start = TODAY - timedelta(days=30)
+            anchor_end = anchor_start + timedelta(days=365)
+            pid = "pool-anchor"
+            annual_storage = {
+                "version": 1,
+                "pools": [{
+                    "id": pid, "name": "병원 사용가능액", "base": 1000000,
+                    "startDate": (TODAY - timedelta(days=60)).isoformat(),
+                    "topups": [], "createdAt": 1,
+                }],
+                "visits": [
+                    {
+                        "id": "visit-annual", "target": "me", "date": anchor_start.isoformat(),
+                        "time": "", "hospital": "벤스의원 일산", "item": "제모",
+                        "cost": 0, "annualCost": 300000,
+                        "annualStart": anchor_start.isoformat(), "annualEnd": anchor_end.isoformat(),
+                        "payMode": "pool", "poolId": pid, "reimb": "none",
+                        "nextDate": "", "nextTime": "", "photos": [], "memo": "연간 결제권 12회",
+                        "createdAt": 2, "updatedAt": 2,
+                    },
+                    {
+                        "id": "visit-expired", "target": "wife",
+                        "date": (TODAY - timedelta(days=400)).isoformat(),
+                        "time": "", "hospital": "미소치과", "item": "스케일링",
+                        "cost": 0, "annualCost": 150000,
+                        "annualStart": (TODAY - timedelta(days=400)).isoformat(),
+                        "annualEnd": (TODAY - timedelta(days=35)).isoformat(),
+                        "payMode": "oneoff", "poolId": None, "reimb": "none",
+                        "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                        "createdAt": 1, "updatedAt": 1,
+                    },
+                    {
+                        "id": "visit-legacy", "target": "me",
+                        "date": (TODAY - timedelta(days=5)).isoformat(),
+                        "time": "", "hospital": "동네의원", "item": "감기",
+                        "cost": 50000, "payMode": "oneoff", "poolId": None, "reimb": "none",
+                        "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                        "createdAt": 3, "updatedAt": 3,
+                    },
+                ],
+            }
+            ctx_a, page_a = await new_page(browser, storage=annual_storage)
+            await goto(page_a, port)
+            await page_a.wait_for_timeout(250)
+            check("연간 결제권 페이지 기록 3건", await page_a.locator(".visit-item").count() == 3,
+                  str(await page_a.locator(".visit-item").count()))
+            cards_a = await page_a.locator(".visit-item").all_inner_texts()
+            annual_card = [c for c in cards_a if "벤스의원 일산" in c][0]
+            expired_card = [c for c in cards_a if "미소치과" in c][0]
+            legacy_card = [c for c in cards_a if "동네의원" in c][0]
+            check("연간 카드 표시", "연간 결제권" in annual_card, annual_card)
+            check("연간 카드 대표 금액", "300,000원" in annual_card, annual_card)
+            check("연간 카드 기간", f"{dot(anchor_start)} ~ {dot(anchor_end)}" in annual_card, annual_card)
+            check("연간 카드 D-335", "D-335" in annual_card, annual_card)
+            pay_annual = await page_a.locator(".visit-item").filter(
+                has_text="벤스의원 일산").locator(".pay").inner_text()
+            check("연간 카드 배지", pay_annual == "연간 결제권", pay_annual)
+            check("만료된 연간 결제권", "만료" in expired_card, expired_card)
+            check("기존 기록엔 연간 표시 없음", "연간 결제권" not in legacy_card, legacy_card)
+            check("연간 결제권은 잔액에서 안 빠짐",
+                  (await page_a.inner_text("#poolRemain")) == "1,000,000원",
+                  await page_a.inner_text("#poolRemain"))
+            check("연간 결제권 페이지 가로 넘침 0",
+                  await page_a.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 1)
+            try:
+                await page_a.wait_for_selector("#toast", state="hidden", timeout=4000)
+            except Exception:
+                pass
+            await page_a.locator(".visit-item").first.scroll_into_view_if_needed()
+            await page_a.evaluate(
+                "() => window.scrollTo(0, document.querySelector('.visit-list').getBoundingClientRect().top + window.scrollY - 92)"
+            )
+            await page_a.wait_for_timeout(350)
+            await page_a.screenshot(path=os.path.join(SHOTS, "06_v2_home_annual_390.png"))
+            check("06_v2_home_annual_390.png",
+                  os.path.getsize(os.path.join(SHOTS, "06_v2_home_annual_390.png")) > 20000)
+
+            await open_detail(page_a, "visit-annual")
+            body = await page_a.inner_text("#detailBody")
+            check("상세 대표 금액", "300,000원" in (await page_a.inner_text(".detail-cost")))
+            check("상세 연간 결제권 금액", "연간 결제권" in body and "300,000원" in body, body[:300])
+            check("상세 이용 기간", "이용 기간" in body and f"{dot(anchor_start)} ~ {dot(anchor_end)}" in body,
+                  body[:400])
+            check("상세 연간 D-335", "D-335" in body, body[:400])
+            check("상세 차감 없음", "차감 없음" in body, body[:300])
+            check("상세엔 차감 후 잔액 없음", "차감 후 잔액" not in body, body[:300])
+            await page_a.click("#detailEdit")
+            await page_a.wait_for_timeout(400)
+            check("수정에 연간 결제권 비용", (await page_a.input_value("#fAnnualCost")) == "300,000",
+                  await page_a.input_value("#fAnnualCost"))
+            check("수정에 연간 결제권 기간",
+                  (await page_a.input_value("#fAnnualStart")) == anchor_start.isoformat()
+                  and (await page_a.input_value("#fAnnualEnd")) == anchor_end.isoformat())
+            await page_a.click("#visitClose")
+            await page_a.wait_for_timeout(250)
+
+            # 연간 결제권만 있는 새 기록
+            await open_form(page_a)
+            await page_a.fill("#fHospital", "새병원")
+            await page_a.fill("#fAnnualCost", "120000")
+            check("새 기록 연간 결제권 비용", (await page_a.input_value("#fAnnualCost")) == "120,000")
+            await page_a.click('#annualQuick button[data-months="12"]')
+            await page_a.wait_for_timeout(180)
+            new_end = add_months(TODAY, 12)
+            check("새 기록 기간 자동 채움",
+                  (await page_a.input_value("#fAnnualStart")) == TODAY.isoformat()
+                  and (await page_a.input_value("#fAnnualEnd")) == new_end.isoformat())
+            await page_a.fill("#fAnnualEnd", (TODAY - timedelta(days=1)).isoformat())
+            await page_a.wait_for_timeout(180)
+            check("기간 역전 경고", "종료일이 시작일보다 빨라요" in (await page_a.inner_text("#annualCalc")),
+                  await page_a.inner_text("#annualCalc"))
+            await page_a.click("#visitSave")
+            await page_a.wait_for_timeout(350)
+            check("기간 역전 저장 차단", "빨라요" in (await page_a.inner_text("#toast")),
+                  await page_a.inner_text("#toast"))
+            check("차단이라 기록 3건 그대로", await page_a.locator(".visit-item").count() == 3)
+            await page_a.click('#annualQuick button[data-months="12"]')
+            await page_a.wait_for_timeout(200)
+            await page_a.locator("#annualBox").scroll_into_view_if_needed()
+            try:
+                await page_a.wait_for_selector("#toast", state="hidden", timeout=4000)
+            except Exception:
+                pass
+            await page_a.wait_for_timeout(300)
+            overflow = await page_a.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            check("390 연간 결제권 입력 가로 넘침 0", overflow <= 1, f"{overflow}px")
+            await page_a.screenshot(path=os.path.join(SHOTS, "04_v2_add_annual_390.png"))
+            check("04_v2_add_annual_390.png",
+                  os.path.getsize(os.path.join(SHOTS, "04_v2_add_annual_390.png")) > 20000)
+            await page_a.click("#visitSave")
+            await page_a.wait_for_timeout(600)
+            check("연간 결제권만 있는 기록 저장", await page_a.locator(".visit-item").count() == 4,
+                  str(await page_a.locator(".visit-item").count()))
+            check("연간만 있어도 잔액 불변", (await page_a.inner_text("#poolRemain")) == "1,000,000원",
+                  await page_a.inner_text("#poolRemain"))
+            check("연간만 있어도 사용 0원", (await page_a.inner_text("#poolSpent")) == "0원")
+            st = await state_of(page_a)
+            saved = [v for v in st["visits"] if v["hospital"] == "새병원"][0]
+            check("저장된 일반 비용 0", saved["cost"] == 0, str(saved["cost"]))
+            check("저장된 연간 결제권",
+                  saved["annualCost"] == 120000 and saved["annualEnd"] == new_end.isoformat(),
+                  str(saved)[:200])
+            hist = await page_a.evaluate("() => document.getElementById('poolHistory').textContent")
+            check("0원 차감 내역 없음", "-0원" not in hist, hist[:200])
+
+            # 사용가능액 모달 — 이름 추천 칩 제거 확인
+            try:
+                await page_a.wait_for_selector("#toast", state="hidden", timeout=5000)
+            except Exception:
+                pass
+            await page_a.click("#poolTabs [data-pool-add]")
+            await page_a.wait_for_selector("#poolWrap:not([hidden])")
+            await page_a.wait_for_timeout(250)
+            check("모달 이름 추천 칩 없음",
+                  await page_a.locator("#poolPresets").count() == 0
+                  and await page_a.locator('#poolWrap button[data-name]').count() == 0)
+            overflow = await page_a.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+            check("390 사용가능액 모달 가로 넘침 0", overflow <= 1, f"{overflow}px")
+            await page_a.screenshot(path=os.path.join(SHOTS, "05_v2_voucher_modal_390.png"))
+            check("05_v2_voucher_modal_390.png",
+                  os.path.getsize(os.path.join(SHOTS, "05_v2_voucher_modal_390.png")) > 20000)
+            await page_a.click("#poolClose")
+            await page_a.wait_for_timeout(250)
+            await ctx_a.close()
+
+            # ─────────────────────────────────────────
+            print("\n[13] 390 / 1280 레이아웃 · 스크린샷")
             try:
                 await page_r.wait_for_selector("#toast", state="hidden", timeout=5000)
             except Exception:
@@ -787,7 +1023,7 @@ async def run():
             await page_d.click("#visitClose")
 
             # ─────────────────────────────────────────
-            print("\n[13] 오프라인 실행")
+            print("\n[14] 오프라인 실행")
             try:
                 await page_r.evaluate("navigator.serviceWorker.ready.then(r => !!(r && r.active))")
                 await page_r.wait_for_timeout(800)
@@ -813,7 +1049,7 @@ async def run():
     srv.shutdown()
 
     # ─────────────────────────────────────────────
-    print("\n[14] 외부 전송 · 콘솔 오류")
+    print("\n[15] 외부 전송 · 콘솔 오류")
     check("외부 서버로 보내는 요청 0", len(EXTERNAL) == 0, " | ".join(EXTERNAL[:3]))
     real_errors = [e for e in ERRORS if "favicon" not in e.lower()]
     check("콘솔 오류 0", len(real_errors) == 0, " | ".join(real_errors[:4]))

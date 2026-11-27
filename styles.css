@@ -719,6 +719,79 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
 .calc { margin-top: 9px; font-size: 12.5px; font-weight: 600; color: var(--blue-dark); }
 .calc.warn { color: var(--warn); }
 
+/* ── 연간 결제권 ───────────────────────── */
+.annual {
+  margin-top: 12px;
+  padding: 13px 14px 13px;
+  border-radius: 16px;
+  background: #F7F9FC;
+  border: 1px solid #E8EEF6;
+}
+.annual-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.annual-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: -0.2px;
+}
+.annual-title .annual-ico { font-size: 14px; line-height: 1; }
+.annual-flag {
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #fff;
+  border: 1px solid #E4EAF2;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+}
+.annual-label { display: block; margin: 11px 0 6px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.annual-label.mt { margin-top: 13px; }
+.annual .input, .annual .input-money { background: #fff; border-color: #E7ECF3; }
+.annual-dates { gap: 6px; }
+.annual-dates .input { flex: 1; min-width: 0; padding: 0 10px; font-size: 14px; }
+.date-dash { flex: none; color: var(--ink-4); font-weight: 700; }
+.annual .chip-row { margin-top: 10px; }
+.annual .chip-row button { background: #fff; border: 1px solid #E4EAF2; padding: 6px 12px; font-size: 12px; }
+.annual .chip-row button:active { background: var(--blue-soft); color: var(--blue-dark); }
+.annual .calc { margin-top: 9px; font-size: 12px; }
+.annual-hint { margin-top: 6px; font-size: 11px; line-height: 1.5; color: var(--ink-4); }
+
+.visit-annual {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 10px;
+  padding: 8px 11px 9px;
+  border-radius: 12px;
+  background: #F4F8FF;
+  border: 1px solid #E3EDFB;
+}
+.annual-top { display: flex; align-items: center; gap: 6px; }
+.annual-top .annual-ico { font-size: 12px; line-height: 1; }
+.annual-name { font-size: 12px; font-weight: 800; color: var(--blue-dark); letter-spacing: -0.1px; }
+.annual-amount { font-size: 12.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+.annual-dday {
+  margin-left: auto;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -0.1px;
+  font-variant-numeric: tabular-nums;
+}
+.annual-dday.expired { background: var(--ink-4); }
+.annual-period { font-size: 11.5px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.detail-v .annual-dday { display: inline-block; margin-left: 5px; vertical-align: 1px; }
+.detail-cost-tag { margin-left: 9px; font-size: 11.5px; font-weight: 800; color: #6B4EE6; letter-spacing: 0; }
+.pay-annual { background: #EEE9FF; color: #6B4EE6; }
+
 /* ── 사진 ───────────────────────── */
 .photo-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .photo-cell { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--soft); }

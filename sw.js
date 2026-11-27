@@ -1,10 +1,10 @@
 /* 병원노트 서비스워커 — 앱을 오프라인에서도 열 수 있게 */
-const CACHE = 'hospital-note-v1';
+const CACHE = 'hospital-note-v2';
 const CORE = [
   './',
   './index.html',
-  './styles.css?v=1',
-  './app.js?v=1',
+  './styles.css?v=2',
+  './app.js?v=2',
   './manifest.webmanifest',
   './icon.svg',
   './icon-192.png',
