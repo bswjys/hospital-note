@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=8">
+<link rel="stylesheet" href="./styles.css?v=9">
 </head>
 <body>
 <div class="app" id="app">
@@ -65,7 +65,11 @@
             </div>
             <div class="pool-figures" id="poolFigures">
               <div class="figure">
-                <span id="poolTotalLabel">총 사용가능액</span>
+                <span id="poolPaidLabel">실제 결제 금액</span>
+                <strong id="poolPaid">0원</strong>
+              </div>
+              <div class="figure">
+                <span id="poolTotalLabel">총 충전액</span>
                 <strong id="poolTotal">0원</strong>
               </div>
               <div class="figure">
@@ -428,6 +432,12 @@
       </div>
       <p class="chip-note">누를 때마다 금액이 더해져요.</p>
       <p class="calc" id="poolCalc"></p>
+      <label class="field-label mt" for="fPoolPaid">실제 결제 금액 <span class="field-aside">선택</span></label>
+      <div class="input-money">
+        <input type="text" inputmode="numeric" id="fPoolPaid" placeholder="0" autocomplete="off">
+        <span>원</span>
+      </div>
+      <p class="chip-note">액면과 다르게 샀을 때 실제로 낸 돈. 비워 두면 처음 금액과 같게 보여요.</p>
       <p class="sheet-foot-note" id="poolEditNote" hidden>처음 금액을 바꾸면 총 사용가능액이 함께 바뀌어요.</p>
       <p class="sheet-foot-note">국민행복카드·치과 선결제처럼 돈이 미리 있는 곳은 따로 등록해 두면 잔액을 각각 볼 수 있어요.</p>
     </div>
@@ -505,6 +515,14 @@
         <button type="button" class="chip-reset" data-reset="1">초기화</button>
       </div>
       <p class="chip-note" id="annualAmountNote">누를 때마다 금액이 더해져요.</p>
+      <div id="annualPaidGroup">
+        <label class="field-label mt" for="fAnnualPaid">실제 결제 금액 <span class="field-aside">선택</span></label>
+        <div class="input-money">
+          <input type="text" inputmode="numeric" id="fAnnualPaid" placeholder="0" autocomplete="off">
+          <span>원</span>
+        </div>
+        <p class="chip-note" id="annualPaidNote">보너스 충전이 붙어 액면과 다르게 샀을 때 실제로 낸 돈을 적어 두세요.<br>비워 두면 총 충전액과 같게 보여요.</p>
+      </div>
       <label class="field-label mt" for="fAnnualStart">이용 기간</label>
       <div class="date-row two annual-dates">
         <input type="date" id="fAnnualStart" class="input" aria-label="연간권 시작일">
@@ -611,6 +629,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=8"></script>
+<script src="./app.js?v=9"></script>
 </body>
 </html>

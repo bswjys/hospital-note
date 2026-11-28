@@ -95,6 +95,7 @@ function normalisePools(pools) {
       id: String(p.id || uid('pool')),
       name: String(p.name || '사용가능액').slice(0, 30),
       base: Math.max(0, Math.round(Number(p.base) || 0)),
+      paid: Math.max(0, Math.round(Number(p.paid) || 0)),
       startDate: String(p.startDate || todayISO()),
       topups: (Array.isArray(p.topups) ? p.topups : [])
         .filter((t) => t && typeof t === 'object')
@@ -148,6 +149,7 @@ function normaliseAnnuals(annuals) {
       mode: a.mode === 'count' ? 'count' : 'amount',
       base: Math.max(0, Math.round(Number(a.base != null ? a.base : a.amount) || 0)),
       baseCount: Math.max(0, Math.round(Number(a.baseCount) || 0)),
+      paid: Math.max(0, Math.round(Number(a.paid) || 0)),
       startDate: String(a.startDate || todayISO()),
       endDate: String(a.endDate || ''),
       topups: (Array.isArray(a.topups) ? a.topups : [])
@@ -424,6 +426,18 @@ function annualSpent(pass) {
 function annualRemaining(pass) {
   return annualTotal(pass) - annualSpent(pass);
 }
+
+/* 실제 결제 금액 — 보너스 충전이 붙어 액면과 다르게 샀을 때 적어 두는 값.
+   비워 두면 액면(총 충전액·총 횟수)과 같은 돈으로 본다. */
+function poolPaidValue(pool) {
+  const paid = Math.max(0, Math.round(Number(pool.paid) || 0));
+  return paid > 0 ? paid : poolTotal(pool);
+}
+function annualPaidValue(pass) {
+  const paid = Math.max(0, Math.round(Number(pass.paid) || 0));
+  if (paid > 0) return paid;
+  return annualIsCount(pass) ? (Number(pass.base) || 0) : annualTotal(pass);
+}
 function balanceForAnnualVisit(visitId) {
   for (const pass of state.annuals) {
     const hit = annualLedger(pass).find((e) => e.type === 'visit' && e.id === visitId);
@@ -550,8 +564,10 @@ let chargingTarget = { kind: 'pool', id: null };
 let chargeAmount = 0;
 let editingPoolId = null;
 let poolDraftAmount = 0;
+let poolDraftPaid = 0;
 let editingAnnualId = null;
 let annualDraftAmount = 0;
+let annualDraftPaid = 0;
 let annualDraftMode = 'amount';
 let annualDraftCount = 0;
 let annualDetailId = null;
@@ -643,9 +659,12 @@ function renderPools() {
     <button type="button" class="pool-tab add" data-pool-add="1">＋ 추가</button>
   `;
 
-  $('#poolTotalLabel').textContent = isAnnual ? (count ? '총 횟수' : '총 금액') : '총 사용가능액';
+  $('#poolTotalLabel').textContent = isAnnual ? (count ? '총 횟수' : '총 충전액') : '총 사용가능액';
   $('#poolSpentLabel').textContent = count ? '사용한 횟수' : '사용한 금액';
   $('#poolRemainLabel').textContent = count ? '남은 횟수' : '남은 금액';
+  // 2×2 요약 — 1행 실제 결제 금액·총 충전액, 2행 사용한 금액·남은 금액
+  const paidValue = isAnnual ? annualPaidValue(voucher.data) : poolPaidValue(voucher.data);
+  $('#poolPaid').textContent = paidValue > 0 ? won(paidValue) : '—';
   $('#poolTotal').textContent = fmt(total);
   $('#poolSpent').textContent = fmt(spent);
 
@@ -888,7 +907,11 @@ function annualBoxHTML(v, annualOnly, countPay) {
   const name = pass ? pass.name : '연간 결제권';
   let remain = '';
   if (pass) {
-    remain = `<span class="annual-remain">${count ? '남은 횟수' : '남은 금액'} ${unitFmt(pass, annualRemaining(pass))}</span>`;
+    /* 그 진료 직후 당시의 잔액 — 시간순 원장에서 이 기록 바로 뒤 잔액을 쓴다.
+       (예: 11.27 11:30 수염 제모 686,400원 차감 후 2,113,600원 → 17:00 보톡스 후 2,060,800원) */
+    const atTime = balanceForAnnualVisit(v.id);
+    const remainValue = atTime === null ? annualRemaining(pass) : atTime;
+    remain = `<span class="annual-remain">${count ? '남은 횟수' : '남은 금액'} ${unitFmt(pass, remainValue)}</span>`;
   } else if (v.annualCost > 0) {
     remain = `<span class="annual-remain">등록 금액 ${won(v.annualCost)}</span>`;
   }
@@ -1532,7 +1555,9 @@ function openPoolSheet(id) {
   $('#poolTitle').textContent = pool ? '사용가능액 수정' : '사용가능액 추가';
   $('#fPoolName').value = pool ? pool.name : (state.pools.length ? '' : '병원 사용가능액');
   poolDraftAmount = pool ? pool.base : 0;
+  poolDraftPaid = pool ? Math.max(0, Math.round(Number(pool.paid) || 0)) : 0;
   $('#fPoolAmount').value = poolDraftAmount ? comma(poolDraftAmount) : '';
+  $('#fPoolPaid').value = poolDraftPaid ? comma(poolDraftPaid) : '';
   $('#poolAmountLabel').textContent = pool ? '처음 금액' : '처음 금액';
   $('#poolEditNote').hidden = !pool;
   renderPoolCalc();
@@ -1559,11 +1584,13 @@ function savePool() {
     if (!pool) return;
     pool.name = name;
     pool.base = base;
+    pool.paid = Math.max(0, Math.round(poolDraftPaid));
   } else {
     const pool = {
       id: uid('pool'),
       name,
       base,
+      paid: Math.max(0, Math.round(poolDraftPaid)),
       startDate: todayISO(),
       topups: [],
       createdAt: Date.now(),
@@ -1694,6 +1721,11 @@ function saveCharge() {
     return;
   }
   const count = chargeIsCount();
+  if (!count) {
+    /* 실제 결제 금액을 적어 둔 결제권은 추가로 낸 돈도 실제 결제 금액에 더해 둔다. */
+    const paidNow = Math.max(0, Math.round(Number(target.paid) || 0));
+    if (paidNow > 0) target.paid = paidNow + Math.round(chargeAmount);
+  }
   target.topups.push({
     id: uid('topup'),
     amount: count ? 0 : Math.round(chargeAmount),
@@ -1722,7 +1754,9 @@ function openAnnualSheet(id) {
   annualDraftMode = pass ? pass.mode : 'amount';
   annualDraftAmount = pass ? pass.base : 0;
   annualDraftCount = pass ? (pass.baseCount || 0) : 0;
+  annualDraftPaid = pass ? Math.max(0, Math.round(Number(pass.paid) || 0)) : 0;
   $('#fAnnualAmount').value = annualDraftAmount ? comma(annualDraftAmount) : '';
+  $('#fAnnualPaid').value = annualDraftPaid ? comma(annualDraftPaid) : '';
   $('#fAnnualCountTotal').value = annualDraftCount ? String(annualDraftCount) : '';
   const start = pass ? pass.startDate : todayISO();
   $('#fAnnualStart').value = start;
@@ -1736,6 +1770,8 @@ function renderAnnualMode() {
   const count = annualDraftMode === 'count';
   setSeg('#annualModeSeg', 'amode', annualDraftMode);
   $('#annualCountGroup').hidden = !count;
+  // 횟수형은 '결제 금액(참고용)'이 곧 실제 낸 돈이라 별도 칸을 두지 않는다.
+  $('#annualPaidGroup').hidden = count;
   $('#annualAmountLabel').textContent = count ? '결제 금액 · 참고용' : '금액';
   $('#annualAmountNote').textContent = count ? '결제한 금액은 참고로만 남겨 둬요.' : '누를 때마다 금액이 더해져요.';
   $('#annualSheetNote').textContent = count
@@ -1799,6 +1835,7 @@ function saveAnnual() {
     pass.mode = mode;
     pass.base = amount;
     pass.baseCount = mode === 'count' ? countValue : 0;
+    pass.paid = mode === 'count' ? 0 : Math.max(0, Math.round(annualDraftPaid));
     pass.startDate = start;
     pass.endDate = end;
   } else {
@@ -1808,6 +1845,7 @@ function saveAnnual() {
       mode,
       base: amount,
       baseCount: mode === 'count' ? countValue : 0,
+      paid: mode === 'count' ? 0 : Math.max(0, Math.round(annualDraftPaid)),
       startDate: start,
       endDate: end,
       topups: [],
@@ -1959,7 +1997,8 @@ function renderAnnualDetail() {
       <span class="bar-fill${pct > 0 && pct < 20 ? ' low' : ''}${pct <= 0 ? ' empty' : ''}" style="width:${pct}%"></span>
     </div>
     <div class="detail-rows">
-      ${row(count ? '총 횟수' : '총 금액', unitFmt(pass, total))}
+      ${!count ? row('실제 결제 금액', annualPaidValue(pass) > 0 ? `<span class="hl">${won(annualPaidValue(pass))}</span>` : '—') : ''}
+      ${row(count ? '총 횟수' : '총 충전액', unitFmt(pass, total))}
       ${row(count ? '사용한 횟수' : '사용한 금액', unitFmt(pass, spent))}
       ${row(count ? '남은 횟수' : '남은 금액', `<span class="hl">${unitFmt(pass, remain)}</span>`)}
       ${extraRows}
@@ -2462,6 +2501,11 @@ function bindEvents() {
     e.target.value = raw ? comma(poolDraftAmount) : '';
     renderPoolCalc();
   });
+  $('#fPoolPaid').addEventListener('input', (e) => {
+    const raw = digitsOnly(e.target.value);
+    poolDraftPaid = raw ? Number(raw) : 0;
+    e.target.value = raw ? comma(poolDraftPaid) : '';
+  });
   $('#poolAmountChips').addEventListener('click', (e) => {
     if (e.target.closest('[data-reset]')) {
       poolDraftAmount = 0;
@@ -2510,6 +2554,11 @@ function bindEvents() {
     annualDraftAmount = raw ? Number(raw) : 0;
     e.target.value = raw ? comma(annualDraftAmount) : '';
     renderAnnualSheetCalc();
+  });
+  $('#fAnnualPaid').addEventListener('input', (e) => {
+    const raw = digitsOnly(e.target.value);
+    annualDraftPaid = raw ? Number(raw) : 0;
+    e.target.value = raw ? comma(annualDraftPaid) : '';
   });
   $('#annualAmountChips').addEventListener('click', (e) => {
     if (e.target.closest('[data-reset]')) {
@@ -2645,7 +2694,8 @@ window.__hospital = {
   get state() { return state; },
   get form() { return form; },
   get ui() { return ui; },
-  poolById, poolTotal, poolSpent, poolRemaining, ledger, balanceForVisit,
-  annualById, annualTotal, annualSpent, annualRemaining, annualLedger, balanceForAnnualVisit,
+  poolById, poolTotal, poolSpent, poolRemaining, poolPaidValue, ledger, balanceForVisit,
+  annualById, annualTotal, annualSpent, annualRemaining, annualPaidValue, annualLedger,
+  balanceForAnnualVisit,
   nextAppointment, activePool, save,
 };

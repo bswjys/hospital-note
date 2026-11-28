@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v8)
+"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v9)
 
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v8 · ?v=8
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v9 · ?v=9
+  · v9 시점별 잔액 — 진료 목록 카드의 결제권 박스가 '그 진료 직후 당시' 남은 금액(횟수)을 보여 줌
+    (11.27 11:30 수염 제모 686,400원 차감 후 2,113,600원 · 17:00 미간 보톡스 후 2,060,800원)
+  · v9 2×2 요약 — 실제 결제 금액 · 총 충전액 / 사용한 금액 · 남은 금액 (횟수형은 총·사용·남은 횟수)
+  · v9 실제 결제 금액 — ＋ 결제권 추가·기간·금액 수정 시트에서 입력·수정, 미입력이면 총액과 같게,
+    금액 추가하면 실제 결제 금액도 함께 증가
   · v8 약국 — 기록 추가/수정 시트의 `🏥 병원 | 💊 약국` 전환, 약국명·처방 약·처방 병원 칸,
     약국 기본 결제 일회성(결제권 차감도 선택 가능), 실비·대상·사진·날짜 그대로
   · v8 약국 목록 — `💊 약국` 민트 배지, `처방: 병원` 줄, `💊 약국` 필터, 약국명·처방 약·처방 병원 검색,
@@ -32,7 +37,8 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/15_v8_pharmacy_home_390 · 16_v8_pharmacy_add_390 (그 밖에 v6·v7 것)
+  · 스크린샷 downloads/hospital_note/17_v9_home_2x2_390 · 18_v9_list_balance_390
+    (그밖에 15_v8_pharmacy_home_390 · 16_v8_pharmacy_add_390, 12_v6·13_v6·14_v7 것)
 """
 import asyncio
 import base64
@@ -404,10 +410,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v8", "hospital-note-v8" in sw)
-        check("sw가 v8 자원을 미리 받음", "styles.css?v=8" in sw and "app.js?v=8" in sw)
+        check("sw 캐시 이름 hospital-note-v9", "hospital-note-v9" in sw)
+        check("sw가 v9 자원을 미리 받음", "styles.css?v=9" in sw and "app.js?v=9" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=8", "styles.css?v=8" in html and "app.js?v=8" in html)
+        check("index ?v=9", "styles.css?v=9" in html and "app.js?v=9" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -660,7 +666,10 @@ async def run():
             "#poolTabs [data-annual-tab]", "aria-selected") == "true")
         check("카드 총 금액", (await page0.inner_text("#poolTotal")) == "686,400원")
         check("카드 남은 금액", (await page0.inner_text("#poolRemain")) == "686,400원")
-        check("카드 라벨 총 금액", (await page0.inner_text("#poolTotalLabel")) == "총 금액")
+        check("카드 라벨 총 충전액", (await page0.inner_text("#poolTotalLabel")) == "총 충전액")
+        check("카드 라벨 실제 결제 금액", (await page0.inner_text("#poolPaidLabel")) == "실제 결제 금액"
+              and (await page0.inner_text("#poolPaid")) == "686,400원",
+              str([await page0.inner_text("#poolPaidLabel"), await page0.inner_text("#poolPaid")]))
         per = await page0.inner_text("#poolPeriod")
         check("카드 기간·D-day", f"{dot(TODAY)} ~ {dot(annual_end)}" in per and annual_dday in per, per)
         check("연간권 상세 링크", await page0.is_visible("#poolDetail"))
@@ -1423,7 +1432,7 @@ async def run():
         first_tab = (await page_s.locator("#poolTabs .pool-tab").first.inner_text()).strip()
         check("첫 탭이 결제권(보라)·기본 선택", "벤스의원 연간권" in first_tab and await page_s.get_attribute(
             "#poolTabs [data-annual-tab]", "aria-selected") == "true", first_tab)
-        check("카드 라벨 총 금액", (await page_s.inner_text("#poolTotalLabel")) == "총 금액")
+        check("카드 라벨 총 충전액", (await page_s.inner_text("#poolTotalLabel")) == "총 충전액")
         check("카드 남은 금액 536,400원", (await page_s.inner_text("#poolRemain")) == "536,400원",
               await page_s.inner_text("#poolRemain"))
         cards = await page_s.locator(".visit-item").all_inner_texts()
@@ -1685,9 +1694,13 @@ async def run():
               await page_7.inner_text("#poolSpent"))
         check("v7 · 카드 남은 금액 2,060,800원", (await page_7.inner_text("#poolRemain")) == "2,060,800원",
               await page_7.inner_text("#poolRemain"))
-        check("v7 · 카드 라벨 총 금액·남은 금액",
-              (await page_7.inner_text("#poolTotalLabel")) == "총 금액"
+        check("v7 · 카드 라벨 총 충전액·남은 금액",
+              (await page_7.inner_text("#poolTotalLabel")) == "총 충전액"
               and (await page_7.inner_text("#poolRemainLabel")) == "남은 금액")
+        check("v7 · 카드 실제 결제 금액 미입력이면 총액과 같음",
+              (await page_7.inner_text("#poolPaidLabel")) == "실제 결제 금액"
+              and (await page_7.inner_text("#poolPaid")) == "2,800,000원",
+              str([await page_7.inner_text("#poolPaidLabel"), await page_7.inner_text("#poolPaid")]))
         hist7 = await page_7.inner_text("#poolHistory")
         check("v7 · 내역 잔액 -686,400 → 2,113,600", "-686,400원" in hist7 and "잔액 2,113,600원" in hist7, hist7[:320])
         check("v7 · 내역 잔액 -52,800 → 2,060,800", "-52,800원" in hist7 and "잔액 2,060,800원" in hist7, hist7[:320])
@@ -2085,6 +2098,219 @@ async def run():
               and (await page_8.inner_text("#annualBarMeta")) == "1건 · 480,000원",
               str([len(st8["pools"]), len(st8["annuals"]), len(st8["visits"])]))
         await ctx_8.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[26] v9 — 시점별 잔액 · 2×2 요약(실제 결제 금액)")
+        v9_start = TODAY - timedelta(days=1)
+        v9_end = TODAY + timedelta(days=698)
+        v9_storage = {
+            "version": 2,
+            "v7Merged": True,
+            "pools": [],
+            "annuals": [{"id": "a9", "name": "벤스의원 연간권", "mode": "amount", "base": 2800000,
+                         "baseCount": 0, "startDate": v9_start.isoformat(),
+                         "endDate": v9_end.isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v9-1", "target": "me", "date": v9_start.isoformat(), "time": "11:30",
+                 "hospital": "벤스의원 일산", "item": "수염 제모", "cost": 686400,
+                 "payMode": "annual", "annualId": "a9", "poolId": None,
+                 "reimb": "none", "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                 "createdAt": 3, "updatedAt": 3},
+                {"id": "v9-2", "target": "me", "date": v9_start.isoformat(), "time": "17:00",
+                 "hospital": "벤스의원 일산", "item": "미간 보톡스", "cost": 52800,
+                 "payMode": "annual", "annualId": "a9", "poolId": None,
+                 "reimb": "none", "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                 "createdAt": 4, "updatedAt": 4},
+            ],
+        }
+        ctx_9, page_9 = await new_page(browser, storage=v9_storage)
+        await goto(page_9, port)
+        await page_9.wait_for_timeout(420)
+
+        # ① 2×2 그리드 — 실제 결제 금액 · 총 충전액 / 사용한 금액 · 남은 금액
+        labels9 = [t.strip() for t in await page_9.locator("#poolFigures .figure span").all_inner_texts()]
+        check("v9 · 2×2 라벨 4개", labels9 == ["실제 결제 금액", "총 충전액", "사용한 금액", "남은 금액"], str(labels9))
+        values9 = [t.strip() for t in await page_9.locator("#poolFigures .figure strong").all_inner_texts()]
+        check("v9 · 2×2 값 — 실제 결제(미입력이면 총액)·총 충전·사용·남은",
+              values9 == ["2,800,000원", "2,800,000원", "739,200원", "2,060,800원"], str(values9))
+        boxes9 = await page_9.evaluate("""() => Array.from(document.querySelectorAll('#poolFigures .figure')).map((el) => {
+            const r = el.getBoundingClientRect();
+            return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) };
+        })""")
+        check("v9 · 2줄 2칸 배치(1행 실제·총, 2행 사용·남은)",
+              abs(boxes9[0]["y"] - boxes9[1]["y"]) <= 1 and boxes9[2]["y"] > boxes9[0]["y"]
+              and abs(boxes9[2]["x"] - boxes9[0]["x"]) <= 1 and boxes9[1]["x"] > boxes9[0]["x"],
+              str(boxes9))
+        check("v9 · 2×2 칸 폭이 같다", abs(boxes9[0]["w"] - boxes9[1]["w"]) <= 1
+              and abs(boxes9[2]["w"] - boxes9[3]["w"]) <= 1, str([b["w"] for b in boxes9]))
+        check("v9 · 390 가로 넘침 0(2×2)",
+              await page_9.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 1)
+
+        # ② 진료 카드 — 그 진료 직후 당시의 잔액(시점별)
+        cards9 = await page_9.locator(".visit-item").all_inner_texts()
+        noon9 = [c for c in cards9 if "수염 제모" in c][0]
+        eve9 = [c for c in cards9 if "미간 보톡스" in c][0]
+        check("v9 · 11:30 수염 제모 카드 — 그때 잔액 2,113,600원", "남은 금액 2,113,600원" in noon9, noon9)
+        check("v9 · 17:00 미간 보톡스 카드 — 그때 잔액 2,060,800원", "남은 금액 2,060,800원" in eve9, eve9)
+        check("v9 · 두 카드의 남은 금액이 서로 다르다", "남은 금액 2,060,800원" not in noon9
+              and "남은 금액 2,113,600원" not in eve9, str(["2,113,600" in noon9, "2,060,800" in eve9]))
+        check("v9 · 카드 순서는 최신(17:00)이 위", cards9[0] == eve9 and cards9[1] == noon9)
+        await open_detail(page_9, "v9-1")
+        check("v9 · 11:30 상세 '차감 후 잔액' 2,113,600원",
+              "차감 후 잔액" in (await page_9.inner_text("#detailBody"))
+              and "2,113,600원" in (await page_9.inner_text("#detailBody")),
+              (await page_9.inner_text("#detailBody"))[:400])
+        await page_9.click("#detailClose")
+        await page_9.wait_for_timeout(220)
+
+        # 18_v9_list_balance_390 — 두 카드의 시점별 잔액이 다르게 보이는 목록
+        await page_9.evaluate("""() => {
+            const list = document.getElementById('visitList');
+            const top = list.getBoundingClientRect().top + window.scrollY;
+            window.scrollTo(0, Math.round(top - 8));
+        }""")
+        await page_9.wait_for_timeout(360)
+        shot18 = os.path.join(SHOTS, "18_v9_list_balance_390.png")
+        await page_9.screenshot(path=shot18)
+        check("18_v9_list_balance_390.png", os.path.getsize(shot18) > 20000)
+
+        # ③ 실제 결제 금액 입력·수정 · 17_v9_home_2x2_390
+        await page_9.evaluate("() => window.scrollTo(0, 0)")
+        await page_9.wait_for_timeout(280)
+        await page_9.click("#poolEdit")
+        await page_9.wait_for_selector("#annualWrap:not([hidden])")
+        await page_9.wait_for_timeout(300)
+        check("v9 · 수정 시트 제목", (await page_9.inner_text("#annualTitle")) == "결제권 수정")
+        check("v9 · 수정 시트에 실제 결제 금액 칸", await page_9.is_visible("#fAnnualPaid")
+              and (await page_9.input_value("#fAnnualPaid")) == ""
+              and "실제 결제 금액" in (await page_9.inner_text("#annualWrap")))
+        check("v9 · 실제 결제 금액 안내 문구", "비워 두면 총 충전액" in (await page_9.inner_text("#annualPaidNote")),
+              await page_9.inner_text("#annualPaidNote"))
+        overflow = await page_9.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v9 · 390 결제권 수정 시트 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        await page_9.fill("#fAnnualPaid", "2500000")
+        await page_9.wait_for_timeout(180)
+        check("v9 · 실제 결제 금액 쉼표 표시", (await page_9.input_value("#fAnnualPaid")) == "2,500,000",
+              await page_9.input_value("#fAnnualPaid"))
+        await page_9.click("#annualSave")
+        await page_9.wait_for_timeout(700)
+        check("v9 · 저장 뒤 실제 결제 금액 2,500,000원", (await page_9.inner_text("#poolPaid")) == "2,500,000원",
+              await page_9.inner_text("#poolPaid"))
+        check("v9 · 총 충전액·사용·남은은 그대로",
+              (await page_9.inner_text("#poolTotal")) == "2,800,000원"
+              and (await page_9.inner_text("#poolSpent")) == "739,200원"
+              and (await page_9.inner_text("#poolRemain")) == "2,060,800원",
+              str([await page_9.inner_text("#poolTotal"), await page_9.inner_text("#poolSpent"),
+                   await page_9.inner_text("#poolRemain")]))
+        st9 = await state_of(page_9)
+        check("v9 · 저장된 실제 결제 금액 2,500,000",
+              st9["annuals"][0].get("paid") == 2500000, str(st9["annuals"][0].get("paid")))
+        await settle(page_9, 4000)
+        await page_9.evaluate("() => window.scrollTo(0, 0)")
+        await page_9.wait_for_timeout(300)
+        shot17 = os.path.join(SHOTS, "17_v9_home_2x2_390.png")
+        await page_9.screenshot(path=shot17)
+        check("17_v9_home_2x2_390.png", os.path.getsize(shot17) > 20000)
+
+        # 저장된 값으로 새로 연 화면에서도 실제 결제 금액·시점별 잔액 유지
+        raw9r = await page_9.evaluate("() => localStorage.getItem('hospitalnote.v1')")
+        ctx_r9, page_r9 = await new_page(browser, storage=json.loads(raw9r))
+        await goto(page_r9, port)
+        await page_r9.wait_for_timeout(420)
+        check("v9 · 새로 열어도 실제 결제 금액 2,500,000원",
+              (await page_r9.inner_text("#poolPaid")) == "2,500,000원",
+              await page_r9.inner_text("#poolPaid"))
+        cards9b = await page_r9.locator(".visit-item").all_inner_texts()
+        check("v9 · 새로 열어도 시점별 잔액 유지",
+              "남은 금액 2,113,600원" in [c for c in cards9b if "수염 제모" in c][0]
+              and "남은 금액 2,060,800원" in [c for c in cards9b if "미간 보톡스" in c][0])
+        await ctx_r9.close()
+
+        # 금액 추가하면 실제 결제 금액도 함께 늘어난다
+        await page_9.click("#poolCharge")
+        await page_9.wait_for_selector("#chargeWrap:not([hidden])")
+        await page_9.wait_for_timeout(260)
+        await page_9.fill("#fChargeAmount", "100000")
+        await page_9.click("#chargeSave")
+        await page_9.wait_for_timeout(650)
+        check("v9 · 금액 추가 후 총 2,900,000원", (await page_9.inner_text("#poolTotal")) == "2,900,000원",
+              await page_9.inner_text("#poolTotal"))
+        check("v9 · 금액 추가하면 실제 결제 금액도 2,600,000원",
+              (await page_9.inner_text("#poolPaid")) == "2,600,000원",
+              await page_9.inner_text("#poolPaid"))
+        check("v9 · 금액 추가 후 남은 2,160,800원", (await page_9.inner_text("#poolRemain")) == "2,160,800원",
+              await page_9.inner_text("#poolRemain"))
+
+        # 1280 에서도 2×2 가 넘치지 않는다
+        raw9 = await page_9.evaluate("() => localStorage.getItem('hospitalnote.v1')")
+        ctx_d9, page_d9 = await new_page(browser, width=1280, height=900, storage=json.loads(raw9))
+        await goto(page_d9, port)
+        await page_d9.wait_for_timeout(420)
+        check("v9 · 1280 2×2 라벨", [t.strip() for t in await page_d9.locator("#poolFigures .figure span").all_inner_texts()]
+              == ["실제 결제 금액", "총 충전액", "사용한 금액", "남은 금액"])
+        overflow = await page_d9.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v9 · 1280 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        await ctx_d9.close()
+        await ctx_9.close()
+
+        # 횟수형도 2×2 · 사용가능액 실제 결제 금액
+        v9c_storage = {
+            "version": 2,
+            "v7Merged": True,
+            "pools": [],
+            "annuals": [{"id": "a9c", "name": "라라피부 연간권", "mode": "count", "base": 300000,
+                         "baseCount": 10, "startDate": (TODAY - timedelta(days=20)).isoformat(),
+                         "endDate": (TODAY + timedelta(days=345)).isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v9c-1", "target": "wife", "date": (TODAY - timedelta(days=20)).isoformat(), "time": "15:00",
+                 "hospital": "라라피부과", "item": "여드름 관리", "cost": 0, "annualCount": 1,
+                 "payMode": "annual", "annualId": "a9c", "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 3, "updatedAt": 3},
+            ],
+        }
+        ctx_c9, page_c9 = await new_page(browser, storage=v9c_storage)
+        await goto(page_c9, port)
+        await page_c9.wait_for_timeout(400)
+        check("v9 · 횟수형 2×2 라벨", [t.strip() for t in await page_c9.locator("#poolFigures .figure span").all_inner_texts()]
+              == ["실제 결제 금액", "총 횟수", "사용한 횟수", "남은 횟수"],
+              str([t.strip() for t in await page_c9.locator("#poolFigures .figure span").all_inner_texts()]))
+        check("v9 · 횟수형 2×2 값", [t.strip() for t in await page_c9.locator("#poolFigures .figure strong").all_inner_texts()]
+              == ["300,000원", "10회", "1회", "9회"],
+              str([t.strip() for t in await page_c9.locator("#poolFigures .figure strong").all_inner_texts()]))
+        check("v9 · 횟수형 카드도 그때 남은 횟수 9회", "남은 횟수 9회" in (await page_c9.inner_text("#visitList")))
+        await page_c9.click("#poolEdit")
+        await page_c9.wait_for_selector("#annualWrap:not([hidden])")
+        await page_c9.wait_for_timeout(260)
+        check("v9 · 횟수형 수정 시트는 '기간·횟수 수정'",
+              (await page_c9.inner_text("#poolEdit")) == "기간·횟수 수정",
+              await page_c9.inner_text("#poolEdit"))
+        check("v9 · 횟수형은 실제 결제 금액 칸 숨김(결제 금액 참고용)",
+              await page_c9.is_hidden("#annualPaidGroup"))
+        await page_c9.click("#annualClose")
+        await page_c9.wait_for_timeout(240)
+
+        # 사용가능액도 실제 결제 금액을 적을 수 있다
+        await page_c9.click("#poolTabs [data-pool-add]")
+        await page_c9.wait_for_selector("#addTypeWrap:not([hidden])")
+        await page_c9.click("#addTypePool")
+        await page_c9.wait_for_selector("#poolWrap:not([hidden])")
+        await page_c9.wait_for_timeout(260)
+        check("v9 · 사용가능액 시트에 실제 결제 금액 칸", await page_c9.is_visible("#fPoolPaid"))
+        await page_c9.fill("#fPoolName", "국민행복카드")
+        await page_c9.fill("#fPoolAmount", "500000")
+        await page_c9.fill("#fPoolPaid", "450000")
+        await page_c9.wait_for_timeout(180)
+        await page_c9.click("#poolSave")
+        await page_c9.wait_for_timeout(650)
+        check("v9 · 사용가능액 실제 결제 금액 450,000원·총 사용가능액 500,000원",
+              (await page_c9.inner_text("#poolPaid")) == "450,000원"
+              and (await page_c9.inner_text("#poolTotalLabel")) == "총 사용가능액"
+              and (await page_c9.inner_text("#poolTotal")) == "500,000원",
+              str([await page_c9.inner_text("#poolPaid"), await page_c9.inner_text("#poolTotalLabel"),
+                   await page_c9.inner_text("#poolTotal")]))
+        overflow = await page_c9.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v9 · 사용가능액 390 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        await ctx_c9.close()
 
         # ─────────────────────────────────────────────
         print("\n[21] 오프라인 실행")
