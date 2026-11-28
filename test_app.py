@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v5)
+"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v6)
 
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v5 · ?v=5
-  · 첫 화면 하단 2칸 바 — 왼쪽 연간 결제권 버튼 · 오른쪽 빈 점선 칸 · '+ 진료 기록 추가' 위 배치
-  · 하단 바 → 연간권 목록·등록·상세·기록 바로가기
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v6 · ?v=6
+  · 충전 사용 내역 카드 — 결제권(연간권)이 첫 자리·기본 선택, 병원 사용가능액은 뒤, ＋ 결제권 추가
+  · 빈 상태 — '＋ 결제권 추가'로 바로 등록, 사용가능액(바우처)은 보조 링크
+  · ＋ 결제권 추가 → 금액형·횟수형 선택 등록 시트
+  · 하단 결제권 바 100% 전체 너비(빈 점선 칸 없음) · '＋ 진료 기록 추가'와 같은 폭
+  · 바 클릭 — 1개면 바로 그 결제권으로 진료 기록 시트, 여러 개면 선택 후 이어짐, 없으면 등록
   · 사용가능액 100만 → 30만 충전(총 130만) · 빠른 금액 누적/초기화 · 통계 3열
-  · 결제 구분 2개(연간 결제권 · 일회성 지출) — '사용가능액 차감' 버튼·칩 제거
+  · 진료 목록 카드 — 결제권 박스에 기간·남은 금액(횟수), 중복 '잔액' 줄 제거
   · 진료 기록: 나/아내, 날짜·시간, 병원명·최근 병원 칩, 사진 2장·확대, 다음 예약, 실비
   · 연간 결제권 금액형 등록·이용 기간·D-day · 진료비 차감
   · 연간 결제권 횟수형(총 횟수·참고 결제 금액) 등록 · 차감 횟수(기본 1회) · 남은 횟수
-  · 연간권 차감 방식 금액↔횟수 변경
-  · 연간권 상세·횟수 추가·목록
+  · 연간권 차감 방식 금액↔횟수 변경·상세·횟수 추가
   · 기존 '사용가능액 차감' 기록 호환(목록·상세·수정 유지)
   · 상세·실비 원터치·수정(잔액/횟수 재계산)·삭제
   · 대상·구분 필터, 검색, 요약
@@ -22,7 +24,7 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/10_v5_home_390 · 11_v5_add_390
+  · 스크린샷 downloads/hospital_note/12_v6_home_390 · 13_v6_add_pass_390
 """
 import asyncio
 import base64
@@ -325,11 +327,20 @@ async def run():
         check("첫 카드 제목 충전 사용 내역", (await page0.inner_text("#poolToggle")) == "충전 사용 내역",
               await page0.inner_text("#poolToggle"))
         check("사용가능액 없음 안내", await page0.is_visible("#poolEmpty"))
+        check("빈 상태 제목", (await page0.inner_text(".pool-empty-title")) == "아직 등록한 결제권이 없어요",
+              await page0.inner_text(".pool-empty-title"))
+        check("빈 상태 버튼 '＋ 결제권 추가'", (await page0.inner_text("#poolEmptyAdd")) == "＋ 결제권 추가",
+              await page0.inner_text("#poolEmptyAdd"))
+        check("빈 상태 사용가능액 보조 링크", await page0.is_visible("#poolEmptyPool"))
+        check("결제권 없을 땐 ＋ 결제권 추가 숨김", await page0.is_hidden("#chargeBtn"))
+        check("상단 버튼 글자 '＋ 결제권 추가'",
+              (await page0.inner_text("#chargeBtn")).strip() == "＋ 결제권 추가",
+              await page0.inner_text("#chargeBtn"))
         check("진료 기록 버튼", await page0.is_visible("#addBtn"))
         check("빈 목록 안내", await page0.is_visible("#emptyState"))
 
         check("하단 바로가기 바 보임", await page0.is_visible("#quickBar"))
-        check("바 왼쪽 칸 = 연간 결제권", "연간 결제권" in (await page0.inner_text("#annualBarBtn")),
+        check("바 = 연간 결제권 한 칸", "연간 결제권" in (await page0.inner_text("#annualBarBtn")),
               await page0.inner_text("#annualBarBtn"))
         check("연간권 없으면 '등록하기'", (await page0.inner_text("#annualBarMeta")) == "등록하기",
               await page0.inner_text("#annualBarMeta"))
@@ -342,33 +353,42 @@ async def run():
                 border: getComputedStyle(el).borderTopStyle,
             }));
         }""")
-        check("바는 2칸", len(cells) == 2, str(cells))
-        check("오른쪽 칸은 빈 자리(점선)", cells[1]["tag"] == "span" and "slot" in cells[1]["cls"]
-              and cells[1]["border"] == "dashed", str(cells[1]))
-        check("두 칸 너비 같음", abs(cells[0]["w"] - cells[1]["w"]) <= 1, str([c["w"] for c in cells]))
+        check("바는 1칸(빈 점선 칸 없음)", len(cells) == 1, str(cells))
+        check("점선 빈 칸 요소 없음", await page0.locator(".quickbar-cell.slot").count() == 0)
         check("바 칸 높이 44px 이상", min(c["h"] for c in cells) >= 44, str([c["h"] for c in cells]))
         geo = await page0.evaluate("""() => {
             const bar = document.getElementById('quickBar').getBoundingClientRect();
+            const cell = document.getElementById('annualBarBtn').getBoundingClientRect();
             const fab = document.getElementById('addBtn').getBoundingClientRect();
             return { barTop: bar.top, barBottom: bar.bottom, barLeft: bar.left, barRight: bar.right,
+                     cellLeft: cell.left, cellRight: cell.right, cellW: cell.width,
                      fabTop: fab.top, fabBottom: fab.bottom, fabLeft: fab.left, fabRight: fab.right,
-                     vh: innerHeight };
+                     fabW: fab.width, vh: innerHeight };
         }""")
         check("바가 '진료 기록 추가' 바로 위", geo["barBottom"] <= geo["fabTop"] and geo["fabTop"] - geo["barBottom"] <= 12,
               str(geo))
-        check("바와 버튼 폭 맞춤", abs(geo["barLeft"] - geo["fabLeft"]) <= 1 and abs(geo["barRight"] - geo["fabRight"]) <= 1,
-              str(geo))
+        check("바와 버튼 왼·오른쪽 맞춤", abs(geo["barLeft"] - geo["fabLeft"]) <= 1
+              and abs(geo["barRight"] - geo["fabRight"]) <= 1, str(geo))
+        check("바가 버튼과 같은 전체 너비", abs(geo["cellW"] - geo["fabW"]) <= 1,
+              f"{geo['cellW']} / {geo['fabW']}")
+        check("바 칸이 바를 꽉 채움", abs(geo["cellLeft"] - geo["barLeft"]) <= 1
+              and abs(geo["cellRight"] - geo["barRight"]) <= 1, str(geo))
         check("바가 화면 안에 있음", geo["barTop"] > 0 and geo["fabBottom"] <= geo["vh"] + 1, str(geo))
         check("처음엔 남은 금액 0원", (await page0.inner_text("#sumRemain")) == "0원")
         check("처음엔 실비 미청구 0건", (await page0.inner_text("#sumUnclaimed")) == "0건")
 
-        # 하단 바 → 연간권 목록(비어 있음) → 등록 시트로 이어짐
-        await open_annual_picker(page0)
-        check("연간권 목록 시트 열림", (await page0.inner_text("#annualPickTitle")) == "연간 결제권")
-        check("연간권 없으면 등록 안내", await page0.is_visible("#annualPickEmpty"))
-        await page0.click("#annualPickClose")
+        # 결제권이 없을 때 바/빈 상태 버튼은 결제권 등록 시트로 바로 이어진다
+        await page0.click("#annualBarBtn")
+        await page0.wait_for_selector("#annualWrap:not([hidden])")
+        await page0.wait_for_timeout(250)
+        check("결제권 없으면 바는 등록 시트", (await page0.inner_text("#annualTitle")) == "결제권 추가",
+              await page0.inner_text("#annualTitle"))
+        mode_labels0 = [t.strip() for t in await page0.locator("#annualModeSeg button").all_inner_texts()]
+        check("＋ 결제권 추가에 금액형·횟수형 선택", mode_labels0 == ["금액형", "횟수형"], str(mode_labels0))
+        check("등록 시트 안내 문구", "금액형은 진료비만큼" in (await page0.inner_text("#annualWrap")))
+        await page0.click("#annualClose")
         await page0.wait_for_timeout(200)
-        check("연간권 목록 닫힘", await page0.is_hidden("#annualPickWrap"))
+        check("등록 시트 닫힘", await page0.is_hidden("#annualWrap"))
 
         manifest = await page0.evaluate("fetch('./manifest.webmanifest').then(r => r.json())")
         check("manifest 이름", manifest.get("short_name") == "병원노트", str(manifest.get("short_name")))
@@ -376,10 +396,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v5", "hospital-note-v5" in sw)
-        check("sw가 v5 자원을 미리 받음", "styles.css?v=5" in sw and "app.js?v=5" in sw)
+        check("sw 캐시 이름 hospital-note-v6", "hospital-note-v6" in sw)
+        check("sw가 v6 자원을 미리 받음", "styles.css?v=6" in sw and "app.js?v=6" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=5", "styles.css?v=5" in html and "app.js?v=5" in html)
+        check("index ?v=6", "styles.css?v=6" in html and "app.js?v=6" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -391,7 +411,7 @@ async def run():
 
         # ─────────────────────────────────────────────
         print("\n[2] 사용가능액 100만")
-        await page0.click("#poolEmptyAdd")
+        await page0.click("#poolEmptyPool")
         await page0.wait_for_selector("#addTypeWrap:not([hidden])")
         await page0.wait_for_timeout(180)
         await page0.click("#addTypePool")
@@ -424,10 +444,11 @@ async def run():
 
         # ─────────────────────────────────────────────
         print("\n[3] 금액 추가(충전) 30만 → 총 130만")
-        await page0.click("#chargeBtn")
+        await page0.click("#poolCharge")
         await page0.wait_for_selector("#chargeWrap:not([hidden])")
         await page0.wait_for_timeout(180)
         check("금액 추가 시트", (await page0.inner_text("#chargeTitle")) == "금액 추가")
+        check("사용가능액에선 충전 링크 보임", await page0.is_visible("#poolCharge"))
         check("충전 대상 표시", (await page0.inner_text("#chargePoolName")) == "병원 사용가능액")
         await page0.click("#chargeChips [data-reset]")
         await page0.click('#chargeChips button[data-amount="300000"]')
@@ -484,7 +505,7 @@ async def run():
 
         await page0.click('#paySeg button[data-pay="annual"]')
         await page0.wait_for_timeout(150)
-        check("연간권 없이 고르면 등록 안내", "연간 결제권을 먼저 등록" in (await page0.inner_text("#payHint")),
+        check("결제권 없이 고르면 등록 안내", "결제권을 먼저 등록" in (await page0.inner_text("#payHint")),
               await page0.inner_text("#payHint"))
         await page0.click('#paySeg button[data-pay="oneoff"]')
         await page0.wait_for_timeout(150)
@@ -589,15 +610,14 @@ async def run():
         check("첫 사용가능액으로 전환", (await page0.inner_text("#poolRemain")) == "1,300,000원")
 
         # ─────────────────────────────────────────────
-        print("\n[7] 연간권 금액형 — 하단 바에서 등록")
-        await open_annual_picker(page0)
-        await page0.click("#annualPickEmptyAdd")
+        print("\n[7] 결제권 금액형 — ＋ 결제권 추가로 등록")
+        await page0.click("#chargeBtn")
         await page0.wait_for_selector("#annualWrap:not([hidden])")
         await page0.wait_for_timeout(250)
-        check("연간권 등록 시트", (await page0.inner_text("#annualTitle")) == "연간권 등록")
+        check("결제권 추가 시트", (await page0.inner_text("#annualTitle")) == "결제권 추가")
         mode_labels = [t.strip() for t in await page0.locator("#annualModeSeg button").all_inner_texts()]
-        check("차감 방식 2가지", mode_labels == ["금액 차감", "횟수 차감"], str(mode_labels))
-        check("기본은 금액 차감",
+        check("결제권 종류 2개", mode_labels == ["금액형", "횟수형"], str(mode_labels))
+        check("기본은 금액형",
               await page0.get_attribute('#annualModeSeg button[data-amode="amount"]', "aria-selected") == "true")
         check("금액형엔 총 횟수 숨김", await page0.is_hidden("#annualCountGroup"))
         check("금액형 라벨 '금액'", (await page0.inner_text("#annualAmountLabel")) == "금액",
@@ -621,11 +641,15 @@ async def run():
         await page0.click("#annualSave")
         await page0.wait_for_timeout(600)
         check("등록 후 시트 닫힘", await page0.is_hidden("#annualWrap"))
-        check("등록 후 목록도 닫힘", await page0.is_hidden("#annualPickWrap"))
         check("바가 등록된 연간권 표시", (await page0.inner_text("#annualBarMeta")) == "1건 · 686,400원",
               await page0.inner_text("#annualBarMeta"))
         tabs = await page0.locator("#poolTabs [data-annual-tab]").all_inner_texts()
         check("연간권 탭 생김", len(tabs) == 1 and "벤스의원 연간권" in tabs[0] and annual_dday in tabs[0], str(tabs))
+        order = await page0.locator("#poolTabs .pool-tab").all_inner_texts()
+        check("결제권이 탭 첫 자리·사용가능액은 뒤", len(order) == 4 and "벤스의원 연간권" in order[0]
+              and "병원 사용가능액" in order[1] and "추가" in order[-1], str(order))
+        check("결제권 탭이 기본 선택", await page0.get_attribute(
+            "#poolTabs [data-annual-tab]", "aria-selected") == "true")
         check("카드 총 금액", (await page0.inner_text("#poolTotal")) == "686,400원")
         check("카드 남은 금액", (await page0.inner_text("#poolRemain")) == "686,400원")
         check("카드 라벨 총 금액", (await page0.inner_text("#poolTotalLabel")) == "총 금액")
@@ -639,9 +663,8 @@ async def run():
         check("금액형 저장", ben["mode"] == "amount" and ben["base"] == 686400 and ben["baseCount"] == 0, str(ben))
 
         # ─────────────────────────────────────────────
-        print("\n[8] 연간권 횟수형 — 총 횟수·참고 금액")
-        await open_annual_picker(page0)
-        await page0.click("#annualPickAdd")
+        print("\n[8] 결제권 횟수형 — 총 횟수·참고 금액")
+        await page0.click("#chargeBtn")
         await page0.wait_for_selector("#annualWrap:not([hidden])")
         await page0.wait_for_timeout(250)
         await page0.fill("#fAnnualName", "라라피부 연간권")
@@ -682,7 +705,7 @@ async def run():
         lala = [a for a in st["annuals"] if a["name"] == "라라피부 연간권"][0]
         check("횟수형 저장", lala["mode"] == "count" and lala["baseCount"] == 10 and lala["base"] == 300000,
               str(lala))
-        check("횟수형 카드 버튼은 '횟수 추가'", (await page0.inner_text("#chargeBtn")) == "＋ 횟수 추가",
+        check("상단 버튼은 늘 '＋ 결제권 추가'", (await page0.inner_text("#chargeBtn")) == "＋ 결제권 추가",
               await page0.inner_text("#chargeBtn"))
 
         # ─────────────────────────────────────────────
@@ -719,8 +742,10 @@ async def run():
         lala_card = [c for c in cards if "라라피부과" in c][0]
         check("카드 2회 표시", "2회" in lala_card, lala_card)
         check("카드 연간권 차감 배지", "연간권 차감" in lala_card)
-        check("카드 남은 횟수 8회", "8회 남음" in lala_card, lala_card)
-        check("카드 연간 결제권 박스", "연간 결제권" in lala_card and annual_dday in lala_card, lala_card)
+        check("카드 박스에 남은 횟수", "남은 횟수 8회" in lala_card, lala_card)
+        check("카드 박스에 결제권 이름·유형", "라라피부 연간권" in lala_card and "횟수형" in lala_card, lala_card)
+        check("카드 박스에 이용 기간", f"{dot(TODAY)} ~ {dot(annual_end)}" in lala_card, lala_card)
+        check("카드에 중복 잔액 줄 없음", "잔액 " not in lala_card, lala_card)
         check("카드 잔액 표시", (await page0.inner_text("#poolRemain")) == "8회",
               await page0.inner_text("#poolRemain"))
         check("사용한 횟수 2회", (await page0.inner_text("#poolSpent")) == "2회")
@@ -750,7 +775,10 @@ async def run():
         await page0.wait_for_timeout(650)
         cards = await page0.locator(".visit-item").all_inner_texts()
         ben_card = [c for c in cards if "벤스의원 일산" in c][0]
-        check("금액형 카드 150,000원·잔액", "150,000원" in ben_card and "잔액 536,400원" in ben_card, ben_card)
+        check("금액형 카드 150,000원·남은 금액", "150,000원" in ben_card and "남은 금액 536,400원" in ben_card,
+              ben_card)
+        check("금액형 카드에 기간·유형", "금액형" in ben_card and dot(annual_end) in ben_card, ben_card)
+        check("금액형 카드에 잔액 줄 없음", "잔액 " not in ben_card, ben_card)
         await page0.click(f'#poolTabs [data-annual-tab="{ben["id"]}"]')
         await page0.wait_for_timeout(250)
         check("금액형 잔액 536,400원", (await page0.inner_text("#poolRemain")) == "536,400원")
@@ -759,7 +787,7 @@ async def run():
         await page0.click("#poolEdit")
         await page0.wait_for_selector("#annualWrap:not([hidden])")
         await page0.wait_for_timeout(250)
-        check("수정 제목", (await page0.inner_text("#annualTitle")) == "연간권 수정")
+        check("수정 제목", (await page0.inner_text("#annualTitle")) == "결제권 수정")
         await page0.click('#annualModeSeg button[data-amode="count"]')
         await page0.wait_for_timeout(150)
         await page0.fill("#fAnnualCountTotal", "5")
@@ -788,21 +816,35 @@ async def run():
               await page0.inner_text("#poolRemain"))
 
         # ─────────────────────────────────────────────
-        print("\n[11] 연간권 목록 · 상세 · 횟수 추가")
+        print("\n[11] 결제권 선택 → 바로 진료 기록 · 상세 · 횟수 추가")
         await open_annual_picker(page0)
+        check("결제권 여러 개면 선택 시트", (await page0.inner_text("#annualPickTitle")) == "결제권 선택")
         items = await page0.locator("#annualPickList .annual-manage-item").count()
-        check("목록에 연간권 2개", items == 2, str(items))
+        check("선택 시트에 결제권 2개", items == 2, str(items))
         overflow = await page0.evaluate("document.documentElement.scrollWidth - window.innerWidth")
-        check("390 연간권 목록 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        check("390 결제권 선택 가로 넘침 0", overflow <= 1, f"{overflow}px")
         metas = await page0.locator("#annualPickList .annual-manage-meta").all_inner_texts()
         check("금액형 항목 남은 금액", any("금액형" in m and "536,400원" in m for m in metas), str(metas))
         check("횟수형 항목 남은 횟수", any("횟수형" in m and "8회" in m for m in metas), str(metas))
-        await page0.click(f'#annualPickList [data-annual-open="{lala["id"]}"]')
+        await page0.click(f'#annualPickList [data-annual-pick="{lala["id"]}"]')
+        await page0.wait_for_selector("#visitWrap:not([hidden])")
+        await page0.wait_for_timeout(320)
+        check("고른 결제권으로 진료 기록 시트", await page0.get_attribute(
+            '#paySeg button[data-pay="annual"]', "aria-selected") == "true")
+        check("고른 결제권이 차감 대상", await page0.get_attribute(
+            f'#annualPickChips button[data-pick-annual="{lala["id"]}"]', "aria-selected") == "true")
+        check("선택 시트는 닫힘", await page0.is_hidden("#annualPickWrap"))
+        await page0.click("#visitClose")
+        await page0.wait_for_timeout(280)
+
+        # 상세는 상단 카드의 '연간권 상세'로 연다
+        await page0.click(f'#poolTabs [data-annual-tab="{lala["id"]}"]')
+        await page0.wait_for_timeout(220)
+        await page0.click("#poolDetail")
         await page0.wait_for_selector("#annualDetailWrap:not([hidden])")
         await page0.wait_for_timeout(300)
         overflow = await page0.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 연간권 상세 가로 넘침 0", overflow <= 1, f"{overflow}px")
-        check("목록에서 상세로 이동", await page0.is_hidden("#annualPickWrap"))
         check("상세 제목 = 연간권 이름", (await page0.inner_text("#annualDetailTitle")) == "라라피부 연간권")
         body = await page0.inner_text("#annualDetailBody")
         check("상세 총·사용·남은 횟수", "총 횟수" in body and "10회" in body and "사용한 횟수" in body
@@ -824,8 +866,9 @@ async def run():
         await page0.wait_for_timeout(300)
 
         # 횟수 추가
-        await open_annual_picker(page0)
-        await page0.click(f'#annualPickList [data-annual-open="{lala["id"]}"]')
+        await page0.click(f'#poolTabs [data-annual-tab="{lala["id"]}"]')
+        await page0.wait_for_timeout(220)
+        await page0.click("#poolDetail")
         await page0.wait_for_selector("#annualDetailWrap:not([hidden])")
         await page0.wait_for_timeout(250)
         await page0.click("#annualDetailCharge")
@@ -971,7 +1014,7 @@ async def run():
         check("이전 사용가능액 남은 88만", (await page_l.inner_text("#poolRemain")) == "880,000원")
         cards = await page_l.locator(".visit-item").all_inner_texts()
         pool_card = [c for c in cards if "동네의원" in c][0]
-        check("기존 차감 기록 카드", "차감" in pool_card and "잔액 880,000원" in pool_card, pool_card)
+        check("기존 차감 기록 카드", "차감" in pool_card and "잔액 " not in pool_card, pool_card)
         await page_l.click('#modeFilters button[data-mode="pool"]')
         await page_l.wait_for_timeout(250)
         check("사용가능액 차감 필터 1건", await page_l.locator(".visit-item").count() == 1)
@@ -1022,7 +1065,7 @@ async def run():
         await goto(page_a, port)
         await page_a.wait_for_timeout(350)
         card = await page_a.inner_text(".visit-item")
-        check("이전 연간권 카드 표시", "연간 결제권" in card and "300,000원" in card, card)
+        check("이전 연간권 카드 표시", "연간권" in card and "남은 금액 300,000원" in card, card)
         check("이전 연간권 기간", f"{dot(anchor_start)} ~ {dot(anchor_end)}" in card, card)
         pay_tag = await page_a.locator(".visit-item .pay").inner_text()
         check("이전 연간권 배지", pay_tag == "연간권 등록", pay_tag)
@@ -1059,7 +1102,7 @@ async def run():
         await page_c.wait_for_timeout(300)
         card = await page_c.inner_text(".visit-item")
         check("횟수+비용 카드 금액", "40,000원" in card, card)
-        check("횟수+비용 카드 차감 표시", "1회 차감" in card and "2회 남음" in card, card)
+        check("횟수+비용 카드 차감 표시", "남은 횟수 2회" in card and "횟수형" in card, card)
         check("횟수형 홈 카드 3회 중 2회", (await page_c.inner_text("#poolTotal")) == "3회"
               and (await page_c.inner_text("#poolSpent")) == "1회"
               and (await page_c.inner_text("#poolRemain")) == "2회",
@@ -1070,7 +1113,7 @@ async def run():
         await ctx_c.close()
 
         # ─────────────────────────────────────────────
-        print("\n[14d] 진료 입력 중 '＋ 연간권'으로 횟수형 바로 등록")
+        print("\n[14d] 진료 입력 중 '＋ 결제권'으로 횟수형 바로 등록")
         ctx_f, page_f = await new_page(browser)
         await goto(page_f, port)
         await open_form(page_f)
@@ -1078,7 +1121,7 @@ async def run():
         await page_f.click("#annualAddBtn")
         await page_f.wait_for_selector("#annualWrap:not([hidden])")
         await page_f.wait_for_timeout(250)
-        check("입력 중 연간권 시트", (await page_f.inner_text("#annualTitle")) == "연간권 등록")
+        check("입력 중 결제권 시트", (await page_f.inner_text("#annualTitle")) == "결제권 추가")
         await page_f.fill("#fAnnualName", "폼 등록 연간권")
         await page_f.click('#annualModeSeg button[data-amode="count"]')
         await page_f.fill("#fAnnualCountTotal", "4")
@@ -1329,7 +1372,7 @@ async def run():
             "pools": [shot_pool],
             "annuals": [
                 {"id": "an-shot-ben", "name": "벤스의원 연간권", "mode": "amount", "base": 686400,
-                 "baseCount": 0, "startDate": TODAY.isoformat(),
+                 "baseCount": 0, "startDate": (TODAY - timedelta(days=1)).isoformat(),
                  "endDate": (TODAY + timedelta(days=699)).isoformat(),
                  "topups": [], "createdAt": 3},
                 {"id": "an-shot-lala", "name": "라라피부 연간권", "mode": "count", "base": 300000,
@@ -1369,39 +1412,76 @@ async def run():
               await page_s.inner_text("#sumRemain"))
         check("스크린샷용 바 표시", (await page_s.inner_text("#annualBarMeta")) == "2건 · 536,400원 · 9회",
               await page_s.inner_text("#annualBarMeta"))
+        first_tab = (await page_s.locator("#poolTabs .pool-tab").first.inner_text()).strip()
+        check("첫 탭이 결제권(보라)·기본 선택", "벤스의원 연간권" in first_tab and await page_s.get_attribute(
+            "#poolTabs [data-annual-tab]", "aria-selected") == "true", first_tab)
+        check("카드 라벨 총 금액", (await page_s.inner_text("#poolTotalLabel")) == "총 금액")
+        check("카드 남은 금액 536,400원", (await page_s.inner_text("#poolRemain")) == "536,400원",
+              await page_s.inner_text("#poolRemain"))
+        cards = await page_s.locator(".visit-item").all_inner_texts()
+        ben_s = [c for c in cards if "수염 제모" in c][0]
+        check("목록 결제권 박스 — 남은 금액·기간", "남은 금액 536,400원" in ben_s
+              and f"{dot(TODAY - timedelta(days=1))} ~ {dot(TODAY + timedelta(days=699))}" in ben_s, ben_s)
+        check("목록 카드에 중복 잔액 줄 없음", all("잔액 " not in c for c in cards),
+              " | ".join(c.replace("\n", " ") for c in cards)[:200])
+        lala_s = [c for c in cards if "라라피부과" in c][0]
+        check("횟수형 목록 박스 — 남은 횟수", "남은 횟수 9회" in lala_s, lala_s)
         overflow = await page_s.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 목록 가로 넘침 0", overflow <= 1, f"{overflow}px")
+
+        # 12_v6_home_390 — 개편된 상단 카드(결제권 첫 자리·＋ 결제권 추가) + 전체 너비 하단 바
         await page_s.evaluate("() => window.scrollTo(0, 0)")
         await page_s.wait_for_timeout(300)
-        shot10 = os.path.join(SHOTS, "10_v5_home_390.png")
-        await page_s.screenshot(path=shot10)
-        check("10_v5_home_390.png", os.path.getsize(shot10) > 20000)
+        geo_s = await page_s.evaluate("""() => {
+            const cell = document.getElementById('annualBarBtn').getBoundingClientRect();
+            const fab = document.getElementById('addBtn').getBoundingClientRect();
+            return { cellW: cell.width, fabW: fab.width, cellLeft: cell.left, fabLeft: fab.left };
+        }""")
+        check("스크린샷 화면 바 = 버튼 폭", abs(geo_s["cellW"] - geo_s["fabW"]) <= 1
+              and abs(geo_s["cellLeft"] - geo_s["fabLeft"]) <= 1, str(geo_s))
+        await page_s.click("#summaryToggle")
+        await page_s.wait_for_timeout(300)
+        shot12 = os.path.join(SHOTS, "12_v6_home_390.png")
+        await page_s.screenshot(path=shot12)
+        check("12_v6_home_390.png", os.path.getsize(shot12) > 20000)
         await page_s.screenshot(path=os.path.join(SHOTS, "01_home_390.png"))
 
-        # 11_v5_add_390 — 횟수형 연간권 차감 화면
+        # 12b_v6_list_390 — 진료 목록 카드(결제권 박스·잔액 줄 없음) + 전체 너비 바
+        await page_s.evaluate("() => window.scrollTo(0, 560)")
+        await page_s.wait_for_timeout(340)
+        shot12b = os.path.join(SHOTS, "12b_v6_list_390.png")
+        await page_s.screenshot(path=shot12b)
+        check("12b_v6_list_390.png", os.path.getsize(shot12b) > 20000)
+        await page_s.evaluate("() => window.scrollTo(0, 0)")
+        await page_s.wait_for_timeout(260)
+        await page_s.click("#summaryToggle")
+        await page_s.wait_for_timeout(260)
+
+        # 13_v6_add_pass_390 — ＋ 결제권 추가(금액형·횟수형) 모달
+        await page_s.click("#chargeBtn")
+        await page_s.wait_for_selector("#annualWrap:not([hidden])")
+        await page_s.wait_for_timeout(360)
+        check("＋ 결제권 추가 모달", (await page_s.inner_text("#annualTitle")) == "결제권 추가")
+        mode_labels_s = [t.strip() for t in await page_s.locator("#annualModeSeg button").all_inner_texts()]
+        check("모달에 금액형·횟수형", mode_labels_s == ["금액형", "횟수형"], str(mode_labels_s))
+        overflow = await page_s.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("390 결제권 추가 시트 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        shot13 = os.path.join(SHOTS, "13_v6_add_pass_390.png")
+        await page_s.screenshot(path=shot13)
+        check("13_v6_add_pass_390.png", os.path.getsize(shot13) > 20000)
+        await page_s.click("#annualClose")
+        await page_s.wait_for_timeout(250)
+
+        # 진료 입력 시트 — 390 넘침·스크린샷
         await page_s.click("#addBtn")
         await page_s.wait_for_selector("#visitWrap:not([hidden])")
         await page_s.wait_for_timeout(300)
-        await page_s.click('#annualPickChips button[data-pick-annual="an-shot-lala"]')
-        await page_s.wait_for_timeout(200)
-        await page_s.fill("#fHospital", "라라피부과")
-        await page_s.fill("#fItem", "여드름 관리")
         try:
             await page_s.wait_for_selector("#toast", state="hidden", timeout=3000)
         except Exception:
             pass
-        await page_s.evaluate(
-            "() => { const body = document.getElementById('visitBody');"
-            " const el = document.getElementById('fCost');"
-            " body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - 130; }"
-        )
-        await page_s.wait_for_timeout(400)
         overflow = await page_s.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 입력 시트 가로 넘침 0", overflow <= 1, f"{overflow}px")
-        shot11 = os.path.join(SHOTS, "11_v5_add_390.png")
-        await page_s.screenshot(path=shot11)
-        check("11_v5_add_390.png", os.path.getsize(shot11) > 20000)
-        await page_s.screenshot(path=os.path.join(SHOTS, "02_add_modal_390.png"))
         await page_s.click("#visitClose")
         await page_s.wait_for_timeout(250)
 
@@ -1433,6 +1513,115 @@ async def run():
         await page_d.click("#visitClose")
         await ctx_d.close()
         await ctx_s.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[23] v6 — 결제권 중심 카드 · 하단 바 동작")
+        v6_storage = {
+            "version": 2,
+            "pools": [{"id": "p6", "name": "병원 사용가능액", "base": 2800000,
+                       "startDate": (TODAY - timedelta(days=120)).isoformat(), "topups": [], "createdAt": 1}],
+            "annuals": [{"id": "a6", "name": "벤스의원 연간권", "mode": "amount", "base": 686400,
+                         "baseCount": 0, "startDate": (TODAY - timedelta(days=1)).isoformat(),
+                         "endDate": (TODAY + timedelta(days=699)).isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v6-pool", "target": "me", "date": (TODAY - timedelta(days=2)).isoformat(),
+                 "time": "10:00", "hospital": "동네의원", "item": "감기", "cost": 120000,
+                 "payMode": "pool", "poolId": "p6", "reimb": "none", "nextDate": "", "nextTime": "",
+                 "photos": [], "memo": "", "createdAt": 2, "updatedAt": 2},
+                {"id": "v6-annual", "target": "me", "date": (TODAY - timedelta(days=1)).isoformat(),
+                 "time": "11:30", "hospital": "벤스의원", "item": "수염 제모", "cost": 150000,
+                 "annualId": "a6", "payMode": "annual", "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 3, "updatedAt": 3},
+            ],
+        }
+        ctx_v, page_v = await new_page(browser, storage=v6_storage)
+        await goto(page_v, port)
+        await page_v.wait_for_timeout(350)
+        check("기본 선택 = 결제권(연간권)",
+              await page_v.get_attribute("#poolTabs [data-annual-tab]", "aria-selected") == "true")
+        order_v = await page_v.locator("#poolTabs .pool-tab").all_inner_texts()
+        check("결제권 → 사용가능액 → 추가 순서", len(order_v) == 3 and "연간권" in order_v[0]
+              and "병원 사용가능액" in order_v[1], str(order_v))
+        check("카드에 결제권 남은 금액 536,400원", (await page_v.inner_text("#poolRemain")) == "536,400원",
+              await page_v.inner_text("#poolRemain"))
+        check("기본 선택에서 ＋ 결제권 추가", (await page_v.inner_text("#chargeBtn")) == "＋ 결제권 추가")
+        check("결제권엔 충전 링크 없음", await page_v.is_hidden("#poolCharge"))
+        check("결제권엔 연간권 상세 링크", await page_v.is_visible("#poolDetail"))
+
+        # 결제권 1개 → 바를 누르면 바로 진료 기록 시트
+        await page_v.click("#annualBarBtn")
+        await page_v.wait_for_selector("#visitWrap:not([hidden])")
+        await page_v.wait_for_timeout(320)
+        check("결제권 1개면 바로 진료 기록 시트(선택 단계 없음)", await page_v.is_hidden("#annualPickWrap"))
+        check("바에서 연 시트는 연간권 차감", await page_v.get_attribute(
+            '#paySeg button[data-pay="annual"]', "aria-selected") == "true")
+        check("바에서 연 시트에 그 결제권 선택", await page_v.get_attribute(
+            '#annualPickChips button[data-pick-annual="a6"]', "aria-selected") == "true")
+        check("바에서 연 시트의 남은 금액", "남은 금액 536,400원" in (await page_v.inner_text("#annualCalc")),
+              (await page_v.inner_text("#annualCalc"))[:160])
+        await page_v.click("#visitClose")
+        await page_v.wait_for_timeout(280)
+
+        # 사용가능액 탭 — 충전은 링크로 남김
+        await page_v.click('#poolTabs [data-pool="p6"]')
+        await page_v.wait_for_timeout(250)
+        check("사용가능액 선택 시 총 사용가능액", (await page_v.inner_text("#poolTotalLabel")) == "총 사용가능액")
+        check("사용가능액엔 충전 링크 보임", await page_v.is_visible("#poolCharge"))
+        check("사용가능액엔 연간권 상세 없음", await page_v.is_hidden("#poolDetail"))
+        await page_v.click("#poolCharge")
+        await page_v.wait_for_selector("#chargeWrap:not([hidden])")
+        await page_v.wait_for_timeout(220)
+        await page_v.fill("#fChargeAmount", "200000")
+        await page_v.click("#chargeSave")
+        await page_v.wait_for_timeout(500)
+        check("사용가능액 충전 유지", (await page_v.inner_text("#poolTotal")) == "3,000,000원",
+              await page_v.inner_text("#poolTotal"))
+
+        # ＋ 결제권 추가로 두 번째 결제권(횟수형)
+        await page_v.click("#chargeBtn")
+        await page_v.wait_for_selector("#annualWrap:not([hidden])")
+        await page_v.wait_for_timeout(250)
+        await page_v.fill("#fAnnualName", "라라피부 연간권")
+        await page_v.click('#annualModeSeg button[data-amode="count"]')
+        await page_v.wait_for_timeout(150)
+        await page_v.fill("#fAnnualCountTotal", "5")
+        await page_v.click("#annualSave")
+        await page_v.wait_for_timeout(600)
+        check("두 번째 결제권 등록", (await page_v.inner_text("#annualBarMeta")) == "2건 · 536,400원 · 5회",
+              await page_v.inner_text("#annualBarMeta"))
+        await page_v.click("#poolTabs [data-pool-add]")
+        await page_v.wait_for_selector("#addTypeWrap:not([hidden])")
+        await page_v.wait_for_timeout(180)
+        check("＋ 추가엔 사용가능액도 있음", await page_v.is_visible("#addTypePool"))
+        await page_v.click("#addTypeClose")
+        await page_v.wait_for_timeout(200)
+
+        cards_v = await page_v.locator(".visit-item").all_inner_texts()
+        annual_card_v = [c for c in cards_v if "수염 제모" in c][0]
+        check("진료 카드 결제권 박스 — 금액형·기간·남은 금액", "금액형" in annual_card_v
+              and "남은 금액 536,400원" in annual_card_v
+              and f"{dot(TODAY - timedelta(days=1))} ~ {dot(TODAY + timedelta(days=699))}" in annual_card_v,
+              annual_card_v)
+        pool_card_v = [c for c in cards_v if "감기" in c][0]
+        check("일반 진료 카드에 잔액 줄 없음", "잔액 " not in pool_card_v, pool_card_v)
+        check("일반 진료 카드는 차감 배지", "차감" in pool_card_v, pool_card_v)
+
+        # 결제권 2개 → 바는 선택 시트부터
+        await page_v.click("#annualBarBtn")
+        await page_v.wait_for_selector("#annualPickWrap:not([hidden])")
+        await page_v.wait_for_timeout(250)
+        check("결제권 2개면 선택 시트", (await page_v.inner_text("#annualPickTitle")) == "결제권 선택")
+        await page_v.click('#annualPickList [data-annual-pick="a6"]')
+        await page_v.wait_for_selector("#visitWrap:not([hidden])")
+        await page_v.wait_for_timeout(320)
+        check("선택 뒤 바로 진료 기록 시트", await page_v.is_hidden("#annualPickWrap")
+              and await page_v.get_attribute('#annualPickChips button[data-pick-annual="a6"]',
+                                             "aria-selected") == "true")
+        await page_v.click("#visitClose")
+        await page_v.wait_for_timeout(250)
+        overflow = await page_v.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("390 v6 화면 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        await ctx_v.close()
 
         # ─────────────────────────────────────────────
         print("\n[21] 오프라인 실행")

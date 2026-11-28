@@ -231,6 +231,17 @@ p, h1, h2, h3 { margin: 0; }
 .pool-empty-title { font-size: 15.5px; font-weight: 800; }
 .pool-empty-desc { margin-top: 6px; font-size: 13px; color: var(--ink-3); line-height: 1.5; }
 .pool-empty .btn { margin-top: 15px; }
+.pool-empty-link {
+  display: block;
+  width: fit-content;
+  margin: 13px auto 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pool-empty-link:active { color: var(--ink-2); }
 
 .pool-body { padding-top: 14px; }
 
@@ -318,6 +329,7 @@ p, h1, h2, h3 { margin: 0; }
   align-items: center;
   justify-content: center;
   gap: 8px;
+  flex-wrap: wrap;
   margin-top: 8px;
   padding-top: 10px;
   border-top: 1px solid #F1F3F5;
@@ -656,21 +668,21 @@ p, h1, h2, h3 { margin: 0; }
   right: 16px;
   bottom: calc(78px + env(safe-area-inset-bottom));
   z-index: 24;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 8px;
+  display: block;
 }
 .quickbar-cell {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
+  width: 100%;
   height: 52px;
   min-width: 0;
-  padding: 0 13px;
+  padding: 0 14px;
   border-radius: 16px;
   text-align: left;
 }
 .quickbar-cell.annual {
+  justify-content: center;
   background: #fff;
   color: var(--ink);
   box-shadow: var(--shadow);
@@ -679,7 +691,14 @@ p, h1, h2, h3 { margin: 0; }
 .quickbar-cell.annual:active { transform: scale(.985); }
 .quickbar-cell.annual.is-empty .quickbar-copy strong { color: var(--ink-2); }
 .quickbar-ico { flex: none; font-size: 16px; line-height: 1; }
-.quickbar-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.quickbar-chev { flex: none; color: var(--ink-4); margin-left: 2px; }
+.quickbar-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+}
 .quickbar-copy strong {
   font-size: 12.5px;
   font-weight: 800;
@@ -706,9 +725,11 @@ p, h1, h2, h3 { margin: 0; }
   .quickbar {
     left: auto;
     right: max(24px, calc(50vw - 510px + 24px));
-    width: 330px;
+    width: auto;
+    min-width: 190px;
     bottom: calc(82px + env(safe-area-inset-bottom));
   }
+  .quickbar-cell.annual { justify-content: space-between; }
 }
 
 /* ── 시트 공통 ───────────────────────── */
@@ -762,6 +783,13 @@ p, h1, h2, h3 { margin: 0; }
   flex: none;
 }
 .sheet-title { font-size: 16px; font-weight: 800; letter-spacing: -0.4px; }
+.sheet-lead {
+  margin-bottom: 15px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  font-weight: 600;
+  color: var(--ink-3);
+}
 .sheet-text { font-size: 14.5px; font-weight: 600; color: var(--ink-2); padding: 4px 2px; white-space: nowrap; }
 .sheet-text.strong { color: var(--blue); font-weight: 800; }
 .sheet-text.ghosted { visibility: hidden; }
@@ -923,9 +951,25 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
   background: #F4F8FF;
   border: 1px solid #E3EDFB;
 }
-.annual-top { display: flex; align-items: center; gap: 6px; }
+.annual-top { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .annual-top .annual-ico { font-size: 12px; line-height: 1; }
 .annual-name { font-size: 12px; font-weight: 800; color: var(--blue-dark); letter-spacing: -0.1px; }
+.annual-type {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #fff;
+  border: 1px solid #DCE7F8;
+  color: #4C6A94;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: -0.1px;
+}
+.annual-remain {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
 .annual-amount { font-size: 12.5px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
 .annual-dday {
   margin-left: auto;
@@ -1026,6 +1070,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
   font-weight: 800;
   box-shadow: var(--shadow-soft);
 }
+.annual-manage-chev { flex: none; color: var(--ink-4); }
 .annual-manage-write:active { transform: scale(.95); }
 .annual-manage-empty { padding: 26px 8px 6px; text-align: center; }
 .annual-manage-art { font-size: 32px; line-height: 1; margin-bottom: 10px; }
