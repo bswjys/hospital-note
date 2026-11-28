@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v9)
+"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v10)
 
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v9 · ?v=9
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v10 · ?v=10
+  · v10 전체 요약 — `일회성 지출` 칸을 빼고 5칸(남은 사용가능액·총 충전액 / 병원비·약국비 / 실비 미청구 전체 너비)으로 정돈
+  · v10 병원비·약국비는 **실제로 돈을 낸 일회성 기록만** — 결제권·사용가능액 차감분은 빼고(`사용한 금액`에 그대로)
   · v9 시점별 잔액 — 진료 목록 카드의 결제권 박스가 '그 진료 직후 당시' 남은 금액(횟수)을 보여 줌
     (11.27 11:30 수염 제모 686,400원 차감 후 2,113,600원 · 17:00 미간 보톡스 후 2,060,800원)
   · v9 2×2 요약 — 실제 결제 금액 · 총 충전액 / 사용한 금액 · 남은 금액 (횟수형은 총·사용·남은 횟수)
@@ -37,7 +39,7 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/17_v9_home_2x2_390 · 18_v9_list_balance_390
+  · 스크린샷 downloads/hospital_note/19_v10_summary_390 · 17_v9_home_2x2_390 · 18_v9_list_balance_390
     (그밖에 15_v8_pharmacy_home_390 · 16_v8_pharmacy_add_390, 12_v6·13_v6·14_v7 것)
 """
 import asyncio
@@ -410,10 +412,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v9", "hospital-note-v9" in sw)
-        check("sw가 v9 자원을 미리 받음", "styles.css?v=9" in sw and "app.js?v=9" in sw)
+        check("sw 캐시 이름 hospital-note-v10", "hospital-note-v10" in sw)
+        check("sw가 v10 자원을 미리 받음", "styles.css?v=10" in sw and "app.js?v=10" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=9", "styles.css?v=9" in html and "app.js?v=9" in html)
+        check("index ?v=10", "styles.css?v=10" in html and "app.js?v=10" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -566,7 +568,8 @@ async def run():
         check("카드 사진 1", "사진 1" in card, card)
         check("일회성 기록해도 사용가능액 그대로", (await page0.inner_text("#poolRemain")) == "1,300,000원")
         check("사용한 금액 0원", (await page0.inner_text("#poolSpent")) == "0원")
-        check("요약 일회성 120,000원", (await page0.inner_text("#sumOneoff")) == "120,000원")
+        check("요약에 일회성 지출 칸 없음", await page0.locator("#sumOneoff").count() == 0
+              and "일회성 지출" not in (await page0.inner_text("#summaryCard")))
         check("요약 실비 미청구 1건", (await page0.inner_text("#sumUnclaimed")) == "1건")
         check("다음 예약 카드", (await page0.inner_text("#nextDday")) == "D-7"
               and (await page0.inner_text("#nextTitle")) == "일산차병원")
@@ -601,7 +604,9 @@ async def run():
               "아내" in dental and "80,000원" in dental and "실비 청구 완료" in dental, dental)
         check("목록 문구 전체 2건", (await page0.inner_text("#listCount")) == "전체 2건",
               await page0.inner_text("#listCount"))
-        check("요약 일회성 200,000원", (await page0.inner_text("#sumOneoff")) == "200,000원")
+        check("요약 병원비 — 직접 낸 일회성만 200,000원", (await page0.inner_text("#sumHospital")) == "200,000원"
+              and (await page0.inner_text("#sumPharmacy")) == "0원",
+              str([await page0.inner_text("#sumHospital"), await page0.inner_text("#sumPharmacy")]))
 
         # ─────────────────────────────────────────────
         print("\n[6] 두 번째 사용가능액 — 국민행복카드 50만")
@@ -978,7 +983,9 @@ async def run():
         cards = await page0.locator(".visit-item").all_inner_texts()
         edited = [c for c in cards if "일산차병원" in c][0]
         check("수정 금액 반영", "130,000원" in edited, edited)
-        check("요약 일회성 210,000원", (await page0.inner_text("#sumOneoff")) == "210,000원")
+        check("요약 병원비 — 직접 낸 210,000원(결제권 차감 150,000원은 뺀다)",
+              (await page0.inner_text("#sumHospital")) == "210,000원",
+              await page0.inner_text("#sumHospital"))
 
         await open_detail(page0, benvid)
         body = await page0.inner_text("#detailBody")
@@ -1873,7 +1880,8 @@ async def run():
               and len(st8["visits"]) == 2, str([len(st8["pools"]), len(st8["annuals"])]))
         check("v8 · 결제권 남은 금액 480,000원", (await page_8.inner_text("#annualBarMeta")) == "1건 · 480,000원",
               await page_8.inner_text("#annualBarMeta"))
-        check("v8 · 요약 병원비 132,000원", (await page_8.inner_text("#sumHospital")) == "132,000원",
+        check("v8 · 요약 병원비 — 직접 낸 12,000원(연간권 차감 120,000원 제외)",
+              (await page_8.inner_text("#sumHospital")) == "12,000원",
               await page_8.inner_text("#sumHospital"))
         check("v8 · 요약 약국비 0원", (await page_8.inner_text("#sumPharmacy")) == "0원")
         filter_labels8 = [t.strip() for t in await page_8.locator("#modeFilters button").all_inner_texts()]
@@ -1976,7 +1984,7 @@ async def run():
 
         check("v8 · 요약 약국비 8,500원", (await page_8.inner_text("#sumPharmacy")) == "8,500원",
               await page_8.inner_text("#sumPharmacy"))
-        check("v8 · 요약 병원비 132,000원 그대로", (await page_8.inner_text("#sumHospital")) == "132,000원",
+        check("v8 · 요약 병원비 12,000원 그대로", (await page_8.inner_text("#sumHospital")) == "12,000원",
               await page_8.inner_text("#sumHospital"))
 
         await page_8.fill("#searchInput", "감기약")
@@ -2311,6 +2319,122 @@ async def run():
         overflow = await page_c9.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("v9 · 사용가능액 390 가로 넘침 0", overflow <= 1, f"{overflow}px")
         await ctx_c9.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[27] v10 — 전체 요약에서 '일회성 지출' 제거 · 5칸 배치")
+        v10_start = TODAY - timedelta(days=1)
+        v10_storage = {
+            "version": 2,
+            "v7Merged": True,
+            "pools": [],
+            "annuals": [{"id": "a10", "name": "벤스의원 연간권", "mode": "amount", "base": 2800000,
+                         "baseCount": 0, "startDate": v10_start.isoformat(),
+                         "endDate": (TODAY + timedelta(days=698)).isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v10-1", "target": "me", "date": v10_start.isoformat(), "time": "11:30",
+                 "hospital": "벤스의원 일산", "item": "수염 제모", "cost": 686400,
+                 "payMode": "annual", "annualId": "a10", "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 3, "updatedAt": 3},
+                {"id": "v10-2", "target": "me", "date": v10_start.isoformat(), "time": "17:00",
+                 "hospital": "벤스의원 일산", "item": "미간 보톡스", "cost": 52800,
+                 "payMode": "annual", "annualId": "a10", "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 4, "updatedAt": 4},
+                {"id": "v10-3", "target": "me", "date": v10_start.isoformat(), "time": "12:10",
+                 "hospital": "일산온누리약국", "item": "처방 약", "cost": 19200, "kind": "pharmacy",
+                 "payMode": "oneoff", "annualId": None, "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 5, "updatedAt": 5},
+                {"id": "v10-4", "target": "wife", "date": v10_start.isoformat(), "time": "15:00",
+                 "hospital": "미소치과", "item": "스케일링", "cost": 80000,
+                 "payMode": "oneoff", "annualId": None, "poolId": None, "reimb": "pending",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "", "createdAt": 6, "updatedAt": 6},
+            ],
+        }
+        ctx_10, page_10 = await new_page(browser, storage=v10_storage)
+        await goto(page_10, port)
+        await page_10.wait_for_timeout(430)
+
+        cells10 = page_10.locator("#summaryGrid > *")
+        check("v10 · 요약 칸 5개", await cells10.count() == 5, str(await cells10.count()))
+        labels10 = [t.strip() for t in await page_10.locator("#summaryGrid > * span").all_inner_texts()]
+        check("v10 · 요약 라벨 — 일회성 지출이 빠진 5개",
+              labels10 == ["남은 사용가능액", "총 충전액", "병원비", "약국비", "실비 미청구"], str(labels10))
+        check("v10 · 요약에 '일회성 지출' 글자 없음",
+              "일회성 지출" not in (await page_10.inner_text("#summaryCard")))
+        check("v10 · #sumOneoff 요소도 없음", await page_10.locator("#sumOneoff").count() == 0)
+        values10 = [t.strip() for t in await page_10.locator("#summaryGrid > * strong").all_inner_texts()]
+        check("v10 · 요약 값 — 남은·총·직접 낸 병원비·약국비·실비 미청구",
+              values10 == ["2,060,800원", "2,800,000원", "80,000원", "19,200원", "1건"], str(values10))
+        check("v10 · 연간권 차감 진료는 병원비에서 빠진다(686,400+52,800)",
+              (await page_10.inner_text("#sumHospital")) == "80,000원"
+              and "739,200원" not in (await page_10.inner_text("#summaryGrid")),
+              str([await page_10.inner_text("#sumHospital"), await page_10.inner_text("#summaryGrid")]))
+        check("v10 · 그 차감액은 충전 사용 내역 '사용한 금액'에 그대로",
+              (await page_10.inner_text("#poolSpent")) == "739,200원"
+              and (await page_10.inner_text("#poolRemain")) == "2,060,800원",
+              str([await page_10.inner_text("#poolSpent"), await page_10.inner_text("#poolRemain")]))
+        check("v10 · 일회성 결제 80,000원은 병원비에 그대로 집계",
+              (await page_10.inner_text("#sumHospital")) == "80,000원",
+              await page_10.inner_text("#sumHospital"))
+
+        boxes10 = await page_10.evaluate("""() => Array.from(document.querySelectorAll('#summaryGrid > *')).map((el) => {
+            const r = el.getBoundingClientRect();
+            return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
+        })""")
+        check("v10 · 1·2행 2칸, 3행 1칸 배치",
+              abs(boxes10[0]["y"] - boxes10[1]["y"]) <= 1 and boxes10[2]["y"] > boxes10[0]["y"]
+              and abs(boxes10[2]["y"] - boxes10[3]["y"]) <= 1 and boxes10[4]["y"] > boxes10[2]["y"]
+              and abs(boxes10[4]["x"] - boxes10[0]["x"]) <= 1, str(boxes10))
+        check("v10 · 1·2행 칸 폭이 같다", abs(boxes10[0]["w"] - boxes10[1]["w"]) <= 1
+              and abs(boxes10[2]["w"] - boxes10[3]["w"]) <= 1, str([b["w"] for b in boxes10]))
+        check("v10 · 3행 '실비 미청구'는 한 줄 전체 너비(빈칸 없음)",
+              abs(boxes10[4]["w"] - (boxes10[1]["x"] + boxes10[1]["w"] - boxes10[0]["x"])) <= 2,
+              f"{boxes10[4]['w']} vs {boxes10[1]['x'] + boxes10[1]['w'] - boxes10[0]['x']}")
+        align10 = await page_10.evaluate("""() => {
+            const row = document.querySelector('#sumUnclaimedBtn');
+            const r = row.getBoundingClientRect();
+            const v = row.querySelector('strong').getBoundingClientRect();
+            return { cellLeft: Math.round(r.left), cellRight: Math.round(r.right),
+                     valLeft: Math.round(v.left), valRight: Math.round(v.right) };
+        }""")
+        check("v10 · 실비 미청구 이름은 왼쪽·값은 오른쪽 정렬",
+              align10["valLeft"] > align10["cellLeft"] + 100
+              and abs(align10["valRight"] - align10["cellRight"]) <= 2, str(align10))
+        check("v10 · 3행은 누를 수 있는 버튼", "BUTTON" in (await page_10.evaluate(
+            "document.querySelector('#sumUnclaimedBtn').tagName")))
+        overflow = await page_10.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v10 · 390 가로 넘침 0(요약)", overflow <= 1, f"{overflow}px")
+
+        # 3행(실비 미청구)을 누르면 그 기록만 보기 — 한 줄 전체가 눌린다
+        await page_10.click("#sumUnclaimedBtn")
+        await page_10.wait_for_timeout(400)
+        check("v10 · 3행을 누르면 실비 미청구만", await page_10.locator(".visit-item").count() == 1,
+              str(await page_10.locator(".visit-item").count()))
+        await page_10.click("#sumUnclaimedBtn")
+        await page_10.wait_for_timeout(400)
+        check("v10 · 한 번 더 누르면 전체", await page_10.locator(".visit-item").count() == 4,
+              str(await page_10.locator(".visit-item").count()))
+
+        # 19_v10_summary_390 — 390 아이폰 화면의 전체 요약
+        await page_10.evaluate("""() => {
+            const card = document.getElementById('summaryCard');
+            const top = card.getBoundingClientRect().top + window.scrollY;
+            window.scrollTo(0, Math.round(top - 12));
+        }""")
+        await page_10.wait_for_timeout(360)
+        shot19 = os.path.join(SHOTS, "19_v10_summary_390.png")
+        await page_10.screenshot(path=shot19)
+        check("19_v10_summary_390.png", os.path.getsize(shot19) > 20000)
+
+        # 1280 에서도 5칸 그대로, 넘침 없음
+        raw10 = await page_10.evaluate("() => localStorage.getItem('hospitalnote.v1')")
+        ctx_d10, page_d10 = await new_page(browser, width=1280, height=1400, storage=json.loads(raw10))
+        await goto(page_d10, port)
+        await page_d10.wait_for_timeout(430)
+        check("v10 · 1280 요약도 5칸", await page_d10.locator("#summaryGrid > *").count() == 5)
+        overflow = await page_d10.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v10 · 1280 가로 넘침 0(요약)", overflow <= 1, f"{overflow}px")
+        await ctx_d10.close()
+        await ctx_10.close()
 
         # ─────────────────────────────────────────────
         print("\n[21] 오프라인 실행")

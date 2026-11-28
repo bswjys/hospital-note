@@ -432,6 +432,17 @@ p, h1, h2, h3 { margin: 0; }
 .sum-cell:nth-child(odd) { padding-right: 10px; }
 .sum-cell:nth-child(even) { padding-left: 12px; border-left: 1px solid #F1F3F5; }
 .sum-cell:nth-child(n+3) { border-top: 1px solid #F1F3F5; }
+/* 마지막 한 칸은 한 줄 전체를 쓰고, 이름은 왼쪽·값은 오른쪽에 놓아 빈칸 없이 균형을 맞춘다. */
+.sum-cell.sum-wide {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-left: 0;
+  padding-right: 0;
+  border-left: none;
+}
 .sum-cell span { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
 .sum-cell strong { font-size: 17px; font-weight: 800; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
 .sum-blue { color: var(--blue-dark); }

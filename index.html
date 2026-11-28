@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=9">
+<link rel="stylesheet" href="./styles.css?v=10">
 </head>
 <body>
 <div class="app" id="app">
@@ -133,11 +133,7 @@
             <span>약국비</span>
             <strong class="sum-green" id="sumPharmacy">0원</strong>
           </button>
-          <div class="sum-cell">
-            <span>일회성 지출</span>
-            <strong id="sumOneoff">0원</strong>
-          </div>
-          <button type="button" class="sum-cell sum-btn" id="sumUnclaimedBtn" aria-label="실비 미청구 기록만 보기">
+          <button type="button" class="sum-cell sum-btn sum-wide" id="sumUnclaimedBtn" aria-label="실비 미청구 기록만 보기">
             <span>실비 미청구</span>
             <strong class="sum-warn" id="sumUnclaimed">0건</strong>
           </button>
@@ -629,6 +625,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=9"></script>
+<script src="./app.js?v=10"></script>
 </body>
 </html>

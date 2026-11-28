@@ -308,9 +308,11 @@ function whoLabel(target) { return target === 'wife' ? '아내' : '나'; }
 /* 기록 종류 — v7까지의 기록은 모두 병원 기록(kind 없음)으로 본다. */
 function isPharmacy(v) { return !!(v && v.kind === 'pharmacy'); }
 function placeFallback(v) { return isPharmacy(v) ? '약국' : '병원'; }
-function costOfKind(pharmacy) {
+/* 병원비·약국비는 '실제로 돈을 낸' 기록만 센다.
+   결제권(연간권)·사용가능액에서 차감한 진료는 빼고, 그 돈은 충전 사용 내역의 '사용한 금액'에 들어 있다. */
+function paidCostOfKind(pharmacy) {
   return state.visits
-    .filter((v) => isPharmacy(v) === !!pharmacy)
+    .filter((v) => isPharmacy(v) === !!pharmacy && v.payMode === 'oneoff')
     .reduce((sum, v) => sum + (Number(v.cost) || 0), 0);
 }
 
@@ -779,12 +781,8 @@ function renderSummary() {
   const remain = allVouchersRemaining();
   $('#sumRemain').textContent = won(remain);
   $('#sumTotal').textContent = won(allVouchersTotal());
-  const oneoff = state.visits
-    .filter((v) => v.payMode === 'oneoff')
-    .reduce((s, v) => s + v.cost, 0);
-  $('#sumOneoff').textContent = won(oneoff);
-  $('#sumHospital').textContent = won(costOfKind(false));
-  $('#sumPharmacy').textContent = won(costOfKind(true));
+  $('#sumHospital').textContent = won(paidCostOfKind(false));
+  $('#sumPharmacy').textContent = won(paidCostOfKind(true));
   const pending = state.visits.filter((v) => v.reimb === 'pending').length;
   $('#sumUnclaimed').textContent = `${pending}건`;
 
