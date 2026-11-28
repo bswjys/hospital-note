@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v6)
+"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v7)
 
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v6 · ?v=6
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v7 · ?v=7
+  · v7 1회성 정리 — 사용 기록 있는 '병원 사용가능액' + 사용 0건 '벤스의원 연간권' → 결제권 1개로 합치고
+    2,800,000 / 739,200 / 2,060,800 계산·진료 기록 연결 그대로 유지, 정리 플래그 저장·재실행 없음
+  · 정리 뒤 단일 결제권 — 보라 탭·D-day, 하단 바·`＋ 진료 기록 추가`가 그 결제권에서 차감, 금액 추가·수정·삭제
+  · 정리 플래그가 있으면 결제권 여러 개(사용가능액 + 연간권)가 그대로 유지
   · 충전 사용 내역 카드 — 결제권(연간권)이 첫 자리·기본 선택, 병원 사용가능액은 뒤, ＋ 결제권 추가
   · 빈 상태 — '＋ 결제권 추가'로 바로 등록, 사용가능액(바우처)은 보조 링크
   · ＋ 결제권 추가 → 금액형·횟수형 선택 등록 시트
@@ -24,7 +28,7 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/12_v6_home_390 · 13_v6_add_pass_390
+  · 스크린샷 downloads/hospital_note/12_v6_home_390 · 13_v6_add_pass_390 · 14_v7_merged_home_390
 """
 import asyncio
 import base64
@@ -396,10 +400,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v6", "hospital-note-v6" in sw)
-        check("sw가 v6 자원을 미리 받음", "styles.css?v=6" in sw and "app.js?v=6" in sw)
+        check("sw 캐시 이름 hospital-note-v7", "hospital-note-v7" in sw)
+        check("sw가 v7 자원을 미리 받음", "styles.css?v=7" in sw and "app.js?v=7" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=6", "styles.css?v=6" in html and "app.js?v=6" in html)
+        check("index ?v=7", "styles.css?v=7" in html and "app.js?v=7" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -1230,7 +1234,7 @@ async def run():
         await page_r.click("#summaryToggle")
         await page_r.wait_for_timeout(300)
         check("헤더 누르면 접힘", await page_r.is_hidden("#summaryGrid"))
-        check("접히면 요약 칩", (await page_r.inner_text("#summaryChip")) == "남은 사용가능액 1,800,000원",
+        check("접히면 요약 칩", (await page_r.inner_text("#summaryChip")) == "남은 사용가능액 2,386,400원",
               await page_r.inner_text("#summaryChip"))
         saved_ui = await page_r.evaluate("() => localStorage.getItem('hospitalnote.ui')")
         check("접힘 상태 저장", '"summaryOpen":false' in saved_ui.replace(" ", ""), str(saved_ui))
@@ -1407,8 +1411,8 @@ async def run():
         ctx_s, page_s = await new_page(browser, storage=shot_storage)
         await goto(page_s, port)
         await page_s.wait_for_timeout(400)
-        check("스크린샷용 남은 사용가능액 2,060,800원",
-              (await page_s.inner_text("#sumRemain")) == "2,060,800원",
+        check("스크린샷용 남은 사용가능액(사용가능액+결제권) 2,597,200원",
+              (await page_s.inner_text("#sumRemain")) == "2,597,200원",
               await page_s.inner_text("#sumRemain"))
         check("스크린샷용 바 표시", (await page_s.inner_text("#annualBarMeta")) == "2건 · 536,400원 · 9회",
               await page_s.inner_text("#annualBarMeta"))
@@ -1545,7 +1549,9 @@ async def run():
         check("카드에 결제권 남은 금액 536,400원", (await page_v.inner_text("#poolRemain")) == "536,400원",
               await page_v.inner_text("#poolRemain"))
         check("기본 선택에서 ＋ 결제권 추가", (await page_v.inner_text("#chargeBtn")) == "＋ 결제권 추가")
-        check("결제권엔 충전 링크 없음", await page_v.is_hidden("#poolCharge"))
+        check("결제권엔 금액 추가 링크(충전)", await page_v.is_visible("#poolCharge")
+              and (await page_v.inner_text("#poolCharge")) == "금액 추가",
+              await page_v.inner_text("#poolCharge"))
         check("결제권엔 연간권 상세 링크", await page_v.is_visible("#poolDetail"))
 
         # 결제권 1개 → 바를 누르면 바로 진료 기록 시트
@@ -1622,6 +1628,198 @@ async def run():
         overflow = await page_v.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         check("390 v6 화면 가로 넘침 0", overflow <= 1, f"{overflow}px")
         await ctx_v.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[24] v7 — 중복 결제권 1회성 정리(벤스의원 연간권 하나로)")
+        v7_end = TODAY + timedelta(days=699)
+        v7_start = TODAY - timedelta(days=1)
+        v7_storage = {
+            "version": 2,
+            "pools": [{"id": "p7", "name": "병원 사용가능액", "base": 2800000,
+                       "startDate": (TODAY - timedelta(days=120)).isoformat(), "topups": [], "createdAt": 1}],
+            "annuals": [{"id": "a7", "name": "벤스의원 연간권", "mode": "amount", "base": 2800000,
+                         "baseCount": 0, "startDate": v7_start.isoformat(),
+                         "endDate": v7_end.isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v7-1", "target": "me", "date": v7_start.isoformat(), "time": "11:30",
+                 "hospital": "벤스의원", "item": "수염 제모", "cost": 686400,
+                 "payMode": "pool", "poolId": "p7", "reimb": "none", "nextDate": "", "nextTime": "",
+                 "photos": [], "memo": "", "createdAt": 3, "updatedAt": 3},
+                {"id": "v7-2", "target": "me", "date": v7_start.isoformat(), "time": "17:00",
+                 "hospital": "벤스의원 일산", "item": "미간 보톡스", "cost": 52800,
+                 "payMode": "pool", "poolId": "p7", "reimb": "none", "nextDate": "", "nextTime": "",
+                 "photos": [], "memo": "", "createdAt": 4, "updatedAt": 4},
+            ],
+        }
+        ctx_7, page_7 = await new_page(browser, storage=v7_storage)
+        await goto(page_7, port)
+        await page_7.wait_for_timeout(420)
+        st7 = await state_of(page_7)
+        check("v7 · 결제권은 '벤스의원 연간권' 1개", len(st7["annuals"]) == 1
+              and st7["annuals"][0]["name"] == "벤스의원 연간권", str(st7["annuals"])[:220])
+        check("v7 · 중복 사용가능액 탭 삭제", len(st7["pools"]) == 0, str(st7["pools"])[:200])
+        check("v7 · 연간권 이름·기간·방식 그대로", st7["annuals"][0]["startDate"] == v7_start.isoformat()
+              and st7["annuals"][0]["endDate"] == v7_end.isoformat()
+              and st7["annuals"][0]["mode"] == "amount", str(st7["annuals"][0])[:220])
+        check("v7 · 진료 기록은 결제권 차감으로 이어짐",
+              len(st7["visits"]) == 2 and all(v["payMode"] == "annual" and v["annualId"] == "a7"
+                                              and v["poolId"] is None for v in st7["visits"]),
+              str(st7["visits"])[:260])
+        check("v7 · 진료 기록 금액은 그대로", sorted(v["cost"] for v in st7["visits"]) == [52800, 686400],
+              str([v["cost"] for v in st7["visits"]]))
+        tabs7 = [t.strip() for t in await page_7.locator("#poolTabs .pool-tab").all_inner_texts()]
+        check("v7 · 탭은 결제권 1개 + ＋ 추가", len(tabs7) == 2 and "벤스의원 연간권" in tabs7[0]
+              and "추가" in tabs7[1], str(tabs7))
+        check("v7 · 탭에 D-699", "D-699" in tabs7[0], str(tabs7))
+        check("v7 · 탭이 보라색 활성 칩",
+              await page_7.get_attribute("#poolTabs [data-annual-tab]", "aria-selected") == "true"
+              and await page_7.evaluate("() => getComputedStyle(document.querySelector('#poolTabs [data-annual-tab]')).backgroundColor") == "rgb(107, 78, 230)",
+              await page_7.evaluate("() => getComputedStyle(document.querySelector('#poolTabs [data-annual-tab]')).backgroundColor"))
+        check("v7 · 카드 총 금액 2,800,000원", (await page_7.inner_text("#poolTotal")) == "2,800,000원",
+              await page_7.inner_text("#poolTotal"))
+        check("v7 · 카드 사용한 금액 739,200원", (await page_7.inner_text("#poolSpent")) == "739,200원",
+              await page_7.inner_text("#poolSpent"))
+        check("v7 · 카드 남은 금액 2,060,800원", (await page_7.inner_text("#poolRemain")) == "2,060,800원",
+              await page_7.inner_text("#poolRemain"))
+        check("v7 · 카드 라벨 총 금액·남은 금액",
+              (await page_7.inner_text("#poolTotalLabel")) == "총 금액"
+              and (await page_7.inner_text("#poolRemainLabel")) == "남은 금액")
+        hist7 = await page_7.inner_text("#poolHistory")
+        check("v7 · 내역 잔액 -686,400 → 2,113,600", "-686,400원" in hist7 and "잔액 2,113,600원" in hist7, hist7[:320])
+        check("v7 · 내역 잔액 -52,800 → 2,060,800", "-52,800원" in hist7 and "잔액 2,060,800원" in hist7, hist7[:320])
+        check("v7 · 내역 처음 등록 2,800,000원", "처음 등록" in hist7 and "+2,800,000원" in hist7, hist7[:320])
+        check("v7 · 하단 바 '1건 · 2,060,800원'", (await page_7.inner_text("#annualBarMeta")) == "1건 · 2,060,800원",
+              await page_7.inner_text("#annualBarMeta"))
+        check("v7 · 요약 남은 사용가능액 2,060,800원", (await page_7.inner_text("#sumRemain")) == "2,060,800원",
+              await page_7.inner_text("#sumRemain"))
+        check("v7 · 요약 총 충전액 2,800,000원", (await page_7.inner_text("#sumTotal")) == "2,800,000원",
+              await page_7.inner_text("#sumTotal"))
+        saved7 = json.loads(await page_7.evaluate("() => localStorage.getItem('hospitalnote.v1')"))
+        check("v7 · 정리 플래그 저장", saved7.get("v7Merged") is True, str(saved7.get("v7Merged")))
+        check("v7 · 저장된 사용가능액 0개·결제권 1개",
+              len(saved7.get("pools", [])) == 0 and len(saved7.get("annuals", [])) == 1)
+
+        # 14_v7_merged_home_390.png — 단일 결제권으로 정리된 홈
+        await page_7.evaluate("() => window.scrollTo(0, 0)")
+        await page_7.wait_for_timeout(260)
+        await page_7.click("#summaryToggle")
+        await page_7.wait_for_timeout(300)
+        check("v7 · 접힘 요약 칩 2,060,800원", (await page_7.inner_text("#summaryChip")) == "남은 사용가능액 2,060,800원",
+              await page_7.inner_text("#summaryChip"))
+        shot14 = os.path.join(SHOTS, "14_v7_merged_home_390.png")
+        await page_7.screenshot(path=shot14)
+        check("14_v7_merged_home_390.png", os.path.getsize(shot14) > 20000)
+        check("v7 · 390 가로 넘침 0",
+              await page_7.evaluate("document.documentElement.scrollWidth - window.innerWidth") <= 1)
+        await page_7.click("#summaryToggle")
+        await page_7.wait_for_timeout(240)
+
+        # 새로고침해도 같은 정리가 다시 돌지 않는다
+        await page_7.reload(wait_until="networkidle")
+        await page_7.wait_for_function("document.documentElement.dataset.ready === '1'", timeout=15000)
+        await page_7.wait_for_timeout(360)
+        check("v7 · 새로고침해도 결제권 1개", await page_7.locator("#poolTabs [data-annual-tab]").count() == 1
+              and await page_7.locator("#poolTabs [data-pool]").count() == 0)
+        check("v7 · 새로고침해도 남은 금액 2,060,800원", (await page_7.inner_text("#poolRemain")) == "2,060,800원",
+              await page_7.inner_text("#poolRemain"))
+
+        # 하단 결제권 바 → 단일 결제권에서 차감
+        await page_7.click("#annualBarBtn")
+        await page_7.wait_for_selector("#visitWrap:not([hidden])")
+        await page_7.wait_for_timeout(320)
+        check("v7 · 바를 누르면 바로 진료 기록 시트", await page_7.is_hidden("#annualPickWrap"))
+        check("v7 · 바에서 연 시트는 연간권 차감",
+              await page_7.get_attribute('#paySeg button[data-pay="annual"]', "aria-selected") == "true")
+        check("v7 · 그 결제권이 차감 대상",
+              await page_7.get_attribute('#annualPickChips button[data-pick-annual="a7"]', "aria-selected") == "true")
+        check("v7 · 차감 전 남은 금액 미리보기",
+              "남은 금액 2,060,800원" in (await page_7.inner_text("#annualCalc")),
+              (await page_7.inner_text("#annualCalc"))[:200])
+        await page_7.fill("#fHospital", "벤스의원")
+        await page_7.fill("#fItem", "레이저 제모")
+        await page_7.fill("#fCost", "100000")
+        await page_7.wait_for_timeout(220)
+        check("v7 · 차감 후 잔액 1,960,800원",
+              "차감 후 잔액 1,960,800원" in (await page_7.inner_text("#annualCalc")),
+              (await page_7.inner_text("#annualCalc"))[:200])
+        await settle(page_7)
+        await page_7.click("#visitSave")
+        await page_7.wait_for_timeout(680)
+        check("v7 · 저장 후 카드 남은 금액 1,960,800원", (await page_7.inner_text("#poolRemain")) == "1,960,800원",
+              await page_7.inner_text("#poolRemain"))
+        cards7 = await page_7.locator(".visit-item").all_inner_texts()
+        laser7 = [c for c in cards7 if "레이저 제모" in c][0]
+        check("v7 · 목록 카드 남은 금액이 카드와 일치", "남은 금액 1,960,800원" in laser7
+              and "벤스의원 연간권" in laser7 and "연간권 차감" in laser7, laser7)
+        check("v7 · 목록 카드 잔액 줄 없음", all("잔액 " not in c for c in cards7),
+              " | ".join(c.replace("\n", " ") for c in cards7)[:240])
+
+        # ＋ 진료 기록 추가도 그 결제권 기본
+        await open_form(page_7)
+        check("v7 · ＋ 진료 기록 추가는 연간권 기본",
+              await page_7.get_attribute('#paySeg button[data-pay="annual"]', "aria-selected") == "true")
+        await page_7.click("#visitClose")
+        await page_7.wait_for_timeout(260)
+
+        # 링크줄 — 금액 추가(충전)·기간·금액 수정·삭제
+        await page_7.click("#poolCharge")
+        await page_7.wait_for_selector("#chargeWrap:not([hidden])")
+        await page_7.wait_for_timeout(260)
+        check("v7 · 결제권 금액 추가 시트", (await page_7.inner_text("#chargeTitle")) == "연간권 금액 추가",
+              await page_7.inner_text("#chargeTitle"))
+        check("v7 · 금액 추가 대상 결제권", (await page_7.inner_text("#chargePoolName")) == "벤스의원 연간권")
+        await page_7.fill("#fChargeAmount", "100000")
+        await page_7.click("#chargeSave")
+        await page_7.wait_for_timeout(600)
+        check("v7 · 금액 추가 후 총 2,900,000원", (await page_7.inner_text("#poolTotal")) == "2,900,000원",
+              await page_7.inner_text("#poolTotal"))
+        check("v7 · 금액 추가 후 남은 2,060,800원", (await page_7.inner_text("#poolRemain")) == "2,060,800원",
+              await page_7.inner_text("#poolRemain"))
+        await page_7.click("#poolEdit")
+        await page_7.wait_for_selector("#annualWrap:not([hidden])")
+        await page_7.wait_for_timeout(260)
+        check("v7 · 수정 시트 제목", (await page_7.inner_text("#annualTitle")) == "결제권 수정",
+              await page_7.inner_text("#annualTitle"))
+        check("v7 · 수정 시트 이름·금액 채워짐",
+              (await page_7.input_value("#fAnnualName")) == "벤스의원 연간권"
+              and (await page_7.input_value("#fAnnualAmount")) == "2,800,000",
+              str([await page_7.input_value("#fAnnualName"), await page_7.input_value("#fAnnualAmount")]))
+        check("v7 · 수정 링크 문구 '기간·금액 수정'", (await page_7.inner_text("#poolEdit")) == "기간·금액 수정",
+              await page_7.inner_text("#poolEdit"))
+        await page_7.click("#annualClose")
+        await page_7.wait_for_timeout(240)
+        await page_7.click("#poolDelete")
+        await page_7.wait_for_selector("#confirmWrap:not([hidden])")
+        await page_7.wait_for_timeout(220)
+        check("v7 · 삭제 확인에 결제권 이름", "벤스의원 연간권" in (await page_7.inner_text("#confirmDesc")),
+              await page_7.inner_text("#confirmDesc"))
+        await page_7.click("#confirmCancel")
+        await page_7.wait_for_timeout(220)
+        check("v7 · 삭제 취소하면 그대로", (await page_7.inner_text("#poolRemain")) == "2,060,800원")
+        await ctx_7.close()
+
+        # 정리 플래그가 있으면 결제권 여러 개가 그대로 유지된다
+        v7_keep_storage = {
+            "version": 2,
+            "v7Merged": True,
+            "pools": [{"id": "p8", "name": "병원 사용가능액", "base": 500000,
+                       "startDate": (TODAY - timedelta(days=30)).isoformat(), "topups": [], "createdAt": 1}],
+            "annuals": [{"id": "a8", "name": "라라피부 연간권", "mode": "amount", "base": 300000,
+                         "baseCount": 0, "startDate": TODAY.isoformat(),
+                         "endDate": (TODAY + timedelta(days=365)).isoformat(), "topups": [], "createdAt": 2}],
+            "visits": [],
+        }
+        ctx_k, page_k = await new_page(browser, storage=v7_keep_storage)
+        await goto(page_k, port)
+        await page_k.wait_for_timeout(360)
+        stk = await state_of(page_k)
+        check("v7 · 정리한 뒤엔 결제권 2개 유지", len(stk["pools"]) == 1 and len(stk["annuals"]) == 1,
+              str([len(stk["pools"]), len(stk["annuals"])]))
+        check("v7 · 탭 2개 + 추가", await page_k.locator("#poolTabs .pool-tab").count() == 3,
+              str(await page_k.locator("#poolTabs .pool-tab").count()))
+        check("v7 · 요약에 둘 다 합산 800,000원", (await page_k.inner_text("#sumRemain")) == "800,000원",
+              await page_k.inner_text("#sumRemain"))
+        await ctx_k.close()
 
         # ─────────────────────────────────────────────
         print("\n[21] 오프라인 실행")

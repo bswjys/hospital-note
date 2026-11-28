@@ -21,7 +21,7 @@ function uid(prefix) {
 
 /* ── 저장 ───────────────────────── */
 function blankState() {
-  return { version: 2, pools: [], annuals: [], visits: [] };
+  return { version: 2, pools: [], annuals: [], visits: [], v7Merged: true };
 }
 
 function load() {
@@ -33,10 +33,59 @@ function load() {
     const pools = normalisePools(Array.isArray(data.pools) ? data.pools : []);
     const annuals = normaliseAnnuals(Array.isArray(data.annuals) ? data.annuals : []);
     const visits = normaliseVisits(Array.isArray(data.visits) ? data.visits : []);
-    return { version: 2, pools, annuals: adoptLegacyAnnuals(annuals, visits), visits };
+    /* v7 1회성 정리 — 위에서 정리한 뒤에는 플래그를 남겨 다시 건드리지 않는다. */
+    const cleaned = data.v7Merged === true;
+    if (!cleaned) mergeDuplicateVoucher(pools, annuals, visits);
+    const next = { version: 2, pools, annuals: adoptLegacyAnnuals(annuals, visits), visits, v7Merged: true };
+    if (!cleaned) {
+      // 정리 결과를 바로 저장해, 새로고침해도 같은 정리가 다시 돌지 않게 한다.
+      try { localStorage.setItem(KEY, JSON.stringify(next)); } catch (err) { /* 저장 실패해도 화면은 그대로 */ }
+    }
+    return next;
   } catch (err) {
     return blankState();
   }
+}
+
+/* 같은 돈을 두 번 적어 둔 상태(사용 내역이 있는 사용가능액 + 사용 0건인 금액형 연간권)를
+   결제권 한 개로 정리한다. 계산이 맞는 사용가능액의 금액·진료 기록 연결은 그대로 두고
+   이름과 이용 기간만 연간권 것을 가져온 뒤, 중복 연간권은 지운다. */
+function mergeDuplicateVoucher(pools, annuals, visits) {
+  if (pools.length !== 1 || annuals.length !== 1) return false;
+  const pool = pools[0];
+  const pass = annuals[0];
+  if (pass.mode !== 'amount') return false;
+  if ((pass.topups || []).length) return false;
+  const used = visits
+    .filter((v) => v.payMode === 'annual' && v.annualId === pass.id)
+    .reduce((sum, v) => sum + (Number(v.cost) || 0), 0);
+  if (used > 0) return false;
+  const poolBase = Number(pool.base) || 0;
+  const chargedSum = (pool.topups || []).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  if (poolBase + chargedSum <= 0) return false;
+
+  const merged = {
+    id: pass.id,
+    name: pass.name,
+    mode: 'amount',
+    base: poolBase,
+    baseCount: 0,
+    startDate: pass.startDate || pool.startDate,
+    endDate: pass.endDate || '',
+    topups: (pool.topups || []).map((t) => ({ ...t, count: 0 })),
+    createdAt: pool.createdAt || pass.createdAt,
+  };
+
+  pools.splice(0, pools.length);
+  annuals.splice(0, annuals.length, merged);
+  visits.forEach((v) => {
+    if (v.payMode === 'pool' && v.poolId === pool.id) {
+      v.payMode = 'annual';
+      v.annualId = merged.id;
+      v.poolId = null;
+    }
+  });
+  return true;
 }
 
 function normalisePools(pools) {
@@ -280,6 +329,10 @@ function poolRemaining(pool) {
 }
 function allTotal() { return state.pools.reduce((s, p) => s + poolTotal(p), 0); }
 function allRemaining() { return state.pools.reduce((s, p) => s + poolRemaining(p), 0); }
+/* 전체 요약은 사용가능액과 금액형 결제권을 함께 센다 — 어느 한쪽만 있으면 그쪽 숫자 그대로다. */
+function allVouchersTotal() {
+  return allTotal() + state.annuals.filter((a) => !annualIsCount(a)).reduce((s, a) => s + annualTotal(a), 0);
+}
 
 /* 충전과 차감을 시간순으로 엮어 각 시점 잔액을 계산한다. */
 function ledger(pool) {
@@ -620,8 +673,9 @@ function renderPools() {
     warn.hidden = true;
   }
 
-  $('#poolCharge').hidden = isAnnual;
-  $('#poolChargeDot').hidden = isAnnual;
+  $('#poolCharge').hidden = false;
+  $('#poolChargeDot').hidden = false;
+  $('#poolCharge').textContent = isAnnual && count ? '횟수 추가' : '금액 추가';
   $('#poolDetail').hidden = !isAnnual;
   $('#poolDetailDot').hidden = !isAnnual;
   $('#poolEdit').textContent = isAnnual ? (count ? '기간·횟수 수정' : '기간·금액 수정') : '이름·처음 금액 수정';
@@ -693,9 +747,9 @@ function renderNext() {
 }
 
 function renderSummary() {
-  const remain = allRemaining();
+  const remain = allVouchersRemaining();
   $('#sumRemain').textContent = won(remain);
-  $('#sumTotal').textContent = won(allTotal());
+  $('#sumTotal').textContent = won(allVouchersTotal());
   const oneoff = state.visits
     .filter((v) => v.payMode === 'oneoff')
     .reduce((s, v) => s + v.cost, 0);
@@ -1975,7 +2029,8 @@ function bindEvents() {
   $('#poolEmptyPool').addEventListener('click', openAddType);
   $('#poolCharge').addEventListener('click', () => {
     const voucher = activeVoucher();
-    if (voucher && voucher.kind === 'pool') openCharge(voucher.data.id, 'pool');
+    if (!voucher) return;
+    openCharge(voucher.data.id, voucher.kind);
   });
   $('#poolToggle').addEventListener('click', () => {
     ui.poolsOpen = !ui.poolsOpen;
