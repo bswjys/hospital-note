@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v7)
+"""병원노트 · 진료비·사용가능액 관리 PWA · 자동 검증 (v8)
 
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v7 · ?v=7
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v8 · ?v=8
+  · v8 약국 — 기록 추가/수정 시트의 `🏥 병원 | 💊 약국` 전환, 약국명·처방 약·처방 병원 칸,
+    약국 기본 결제 일회성(결제권 차감도 선택 가능), 실비·대상·사진·날짜 그대로
+  · v8 약국 목록 — `💊 약국` 민트 배지, `처방: 병원` 줄, `💊 약국` 필터, 약국명·처방 약·처방 병원 검색,
+    요약 병원비/약국비, 수정·삭제, 기존 v7 데이터(kind 없는 기록) 보존
   · v7 1회성 정리 — 사용 기록 있는 '병원 사용가능액' + 사용 0건 '벤스의원 연간권' → 결제권 1개로 합치고
     2,800,000 / 739,200 / 2,060,800 계산·진료 기록 연결 그대로 유지, 정리 플래그 저장·재실행 없음
   · 정리 뒤 단일 결제권 — 보라 탭·D-day, 하단 바·`＋ 진료 기록 추가`가 그 결제권에서 차감, 금액 추가·수정·삭제
@@ -28,7 +32,7 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/12_v6_home_390 · 13_v6_add_pass_390 · 14_v7_merged_home_390
+  · 스크린샷 downloads/hospital_note/15_v8_pharmacy_home_390 · 16_v8_pharmacy_add_390 (그 밖에 v6·v7 것)
 """
 import asyncio
 import base64
@@ -400,10 +404,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v7", "hospital-note-v7" in sw)
-        check("sw가 v7 자원을 미리 받음", "styles.css?v=7" in sw and "app.js?v=7" in sw)
+        check("sw 캐시 이름 hospital-note-v8", "hospital-note-v8" in sw)
+        check("sw가 v8 자원을 미리 받음", "styles.css?v=8" in sw and "app.js?v=8" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=7", "styles.css?v=7" in html and "app.js?v=7" in html)
+        check("index ?v=8", "styles.css?v=8" in html and "app.js?v=8" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -1820,6 +1824,267 @@ async def run():
         check("v7 · 요약에 둘 다 합산 800,000원", (await page_k.inner_text("#sumRemain")) == "800,000원",
               await page_k.inner_text("#sumRemain"))
         await ctx_k.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[25] v8 — 약국 기록 · 배지 · 필터 · 요약")
+        v8_start = TODAY - timedelta(days=30)
+        v8_end = TODAY + timedelta(days=300)
+        v8_storage = {
+            "version": 2,
+            "v7Merged": True,
+            "pools": [{"id": "p8", "name": "병원 사용가능액", "base": 500000,
+                       "startDate": (TODAY - timedelta(days=90)).isoformat(), "topups": [], "createdAt": 1}],
+            "annuals": [{"id": "a8", "name": "벤스의원 연간권", "mode": "amount", "base": 600000,
+                         "baseCount": 0, "startDate": v8_start.isoformat(), "endDate": v8_end.isoformat(),
+                         "topups": [], "createdAt": 2}],
+            "visits": [
+                {"id": "v8-h1", "target": "me", "date": (TODAY - timedelta(days=1)).isoformat(),
+                 "time": "10:00", "hospital": "벤스의원 일산", "item": "감기 진료", "cost": 12000,
+                 "payMode": "oneoff", "poolId": None, "reimb": "pending",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                 "createdAt": 3, "updatedAt": 3},
+                {"id": "v8-h2", "target": "wife", "date": (TODAY - timedelta(days=5)).isoformat(),
+                 "time": "15:00", "hospital": "일산차병원", "item": "산부인과", "cost": 120000,
+                 "annualId": "a8", "payMode": "annual", "poolId": None, "reimb": "none",
+                 "nextDate": "", "nextTime": "", "photos": [], "memo": "",
+                 "createdAt": 4, "updatedAt": 4},
+            ],
+        }
+        ctx_8, page_8 = await new_page(browser, storage=v8_storage)
+        await goto(page_8, port)
+        await page_8.wait_for_timeout(420)
+        st8 = await state_of(page_8)
+        check("v8 · kind 없는 기존 기록은 병원", all(v["kind"] == "hospital" for v in st8["visits"])
+              and all(v["rxHospital"] == "" for v in st8["visits"]), str(st8["visits"])[:220])
+        check("v8 · 기존 v7 결제권·기록 그대로", len(st8["pools"]) == 1 and len(st8["annuals"]) == 1
+              and len(st8["visits"]) == 2, str([len(st8["pools"]), len(st8["annuals"])]))
+        check("v8 · 결제권 남은 금액 480,000원", (await page_8.inner_text("#annualBarMeta")) == "1건 · 480,000원",
+              await page_8.inner_text("#annualBarMeta"))
+        check("v8 · 요약 병원비 132,000원", (await page_8.inner_text("#sumHospital")) == "132,000원",
+              await page_8.inner_text("#sumHospital"))
+        check("v8 · 요약 약국비 0원", (await page_8.inner_text("#sumPharmacy")) == "0원")
+        filter_labels8 = [t.strip() for t in await page_8.locator("#modeFilters button").all_inner_texts()]
+        check("v8 · 필터에 💊 약국", "💊 약국" in filter_labels8, str(filter_labels8))
+
+        # 기록 시트 — 🏥 병원 | 💊 약국 전환
+        await open_form(page_8)
+        kind_labels8 = [t.strip() for t in await page_8.locator("#kindSeg button").all_inner_texts()]
+        check("v8 · 병원·약국 구분 2개", len(kind_labels8) == 2 and "🏥 병원" in kind_labels8[0]
+              and "💊 약국" in kind_labels8[1], str(kind_labels8))
+        check("v8 · 기본은 병원", await page_8.get_attribute('#kindSeg button[data-kind="hospital"]',
+                                                         "aria-selected") == "true")
+        check("v8 · 병원일 땐 처방 칸 없음", await page_8.is_hidden("#rxSection"))
+        check("v8 · 병원일 땐 다음 예약 보임", await page_8.is_visible("#nextSection"))
+
+        await page_8.click('#kindSeg button[data-kind="pharmacy"]')
+        await page_8.wait_for_timeout(280)
+        check("v8 · 약국 선택", await page_8.get_attribute('#kindSeg button[data-kind="pharmacy"]',
+                                                         "aria-selected") == "true")
+        check("v8 · 제목 '약국 기록 추가'", (await page_8.inner_text("#visitTitle")) == "약국 기록 추가",
+              await page_8.inner_text("#visitTitle"))
+        check("v8 · 라벨 약 받은 날짜·약국명·처방 약",
+              (await page_8.inner_text("#fDateLabel")) == "약 받은 날짜"
+              and (await page_8.inner_text("#fHospitalLabel")) == "약국명"
+              and (await page_8.inner_text("#fItemLabel")) == "처방 약 · 내용",
+              str([await page_8.inner_text("#fDateLabel"), await page_8.inner_text("#fHospitalLabel"),
+                   await page_8.inner_text("#fItemLabel")]))
+        check("v8 · 약국명 예시 플레이스홀더", "온누리약국" in (await page_8.get_attribute("#fHospital", "placeholder")),
+              await page_8.get_attribute("#fHospital", "placeholder"))
+        check("v8 · 처방 약 예시 플레이스홀더", "감기약 3일분" in (await page_8.get_attribute("#fItem", "placeholder")),
+              await page_8.get_attribute("#fItem", "placeholder"))
+        check("v8 · '어느 병원 처방?' 칸 보임", await page_8.is_visible("#rxSection"))
+        check("v8 · 약국은 다음 예약 없음", await page_8.is_hidden("#nextSection"))
+        check("v8 · 약국 기본 결제는 일회성",
+              await page_8.get_attribute('#paySeg button[data-pay="oneoff"]', "aria-selected") == "true")
+        check("v8 · 약국 영수증·약봉투·처방전 사진 라벨", "약봉투" in (await page_8.inner_text("#visitWrap")))
+        rx_chips8 = [t.strip() for t in await page_8.locator("#rxChips button").all_inner_texts()]
+        check("v8 · 최근 병원 처방 칩", "벤스의원 일산" in rx_chips8 and "일산차병원" in rx_chips8
+              and len(rx_chips8) <= 3, str(rx_chips8))
+
+        # 결제권 차감도 원하면 고를 수 있다
+        await page_8.click('#paySeg button[data-pay="annual"]')
+        await page_8.wait_for_timeout(220)
+        check("v8 · 약국도 결제권 차감 열려 있음", "남은 금액 480,000원" in (await page_8.inner_text("#annualCalc")),
+              (await page_8.inner_text("#annualCalc"))[:160])
+        await page_8.click('#paySeg button[data-pay="oneoff"]')
+        await page_8.wait_for_timeout(200)
+
+        await page_8.click('#rxChips button[data-rx="벤스의원 일산"]')
+        check("v8 · 처방 병원 칩 → 입력", (await page_8.input_value("#fRx")) == "벤스의원 일산",
+              await page_8.input_value("#fRx"))
+        await page_8.fill("#fHospital", "온누리약국")
+        await page_8.fill("#fItem", "감기약 3일분")
+        await page_8.fill("#fCost", "8500")
+        await page_8.fill("#fTime", "10:40")
+        await page_8.click('#reimbSeg button[data-reimb="pending"]')
+        await page_8.set_input_files("#photoInput", [photo_path])
+        await page_8.wait_for_selector(".photo-cell")
+        await page_8.wait_for_timeout(450)
+        check("v8 · 약국 기록 사진 1장(약봉투)", await page_8.locator(".photo-cell").count() == 1)
+        await page_8.click("#visitSave")
+        await page_8.wait_for_timeout(750)
+
+        st8 = await state_of(page_8)
+        ph = [v for v in st8["visits"] if v["hospital"] == "온누리약국"][0]
+        check("v8 · 약국 기록 저장(종류·처방 병원·금액·일회성)",
+              ph["kind"] == "pharmacy" and ph["rxHospital"] == "벤스의원 일산"
+              and ph["cost"] == 8500 and ph["payMode"] == "oneoff" and ph["poolId"] is None,
+              str(ph)[:240])
+        check("v8 · 약국 기록 사진·실비·시간", len(ph["photos"]) == 1 and ph["reimb"] == "pending"
+              and ph["time"] == "10:40", str(ph)[:200])
+        check("v8 · 약국은 다음 예약 비움", ph["nextDate"] == "" and ph["nextTime"] == "")
+        check("v8 · 약국 일회성이라 결제권 그대로", (await page_8.inner_text("#poolRemain")) == "480,000원",
+              await page_8.inner_text("#poolRemain"))
+        check("v8 · 약국 기록 저장 토스트", "약국" in (await page_8.inner_text("#toast")),
+              await page_8.inner_text("#toast"))
+
+        cards8 = await page_8.locator(".visit-item").all_inner_texts()
+        phc = [c for c in cards8 if "온누리약국" in c][0]
+        check("v8 · 카드에 💊 약국 배지", "💊 약국" in phc, phc)
+        check("v8 · 카드 처방 병원 줄", "처방: 벤스의원 일산" in phc, phc)
+        check("v8 · 카드 약국명·처방 약·금액·일회성", "감기약 3일분" in phc and "8,500원" in phc
+              and "일회성" in phc, phc)
+        hc8 = [c for c in cards8 if "감기 진료" in c][0]
+        check("v8 · 병원 카드엔 약국 배지 없음", "💊 약국" not in hc8, hc8)
+        badge_bg = await page_8.evaluate(
+            "() => { const b = document.querySelector('.visit-item .kind-badge.pharmacy');"
+            " return b ? getComputedStyle(b).backgroundColor : ''; }")
+        check("v8 · 약국 배지는 민트톤", badge_bg == "rgb(228, 247, 239)", badge_bg)
+
+        await page_8.click('#modeFilters button[data-mode="pharmacy"]')
+        await page_8.wait_for_timeout(320)
+        check("v8 · 💊 약국 필터 1건", await page_8.locator(".visit-item").count() == 1
+              and "온누리약국" in (await page_8.inner_text(".visit-item")),
+              str(await page_8.locator(".visit-item").count()))
+        check("v8 · 필터 목록 문구 전체 · 약국 1건", (await page_8.inner_text("#listCount")) == "전체 · 약국 1건",
+              await page_8.inner_text("#listCount"))
+        await page_8.click('#modeFilters button[data-mode="all"]')
+        await page_8.wait_for_timeout(260)
+
+        check("v8 · 요약 약국비 8,500원", (await page_8.inner_text("#sumPharmacy")) == "8,500원",
+              await page_8.inner_text("#sumPharmacy"))
+        check("v8 · 요약 병원비 132,000원 그대로", (await page_8.inner_text("#sumHospital")) == "132,000원",
+              await page_8.inner_text("#sumHospital"))
+
+        await page_8.fill("#searchInput", "감기약")
+        await page_8.wait_for_timeout(380)
+        check("v8 · 처방 약으로 검색 1건", await page_8.locator(".visit-item").count() == 1
+              and "온누리약국" in (await page_8.inner_text(".visit-item")))
+        await page_8.fill("#searchInput", "벤스의원 일산")
+        await page_8.wait_for_timeout(380)
+        labels8 = await page_8.locator(".visit-item .visit-hospital").all_inner_texts()
+        check("v8 · 처방 병원으로도 약국 검색", "온누리약국" in labels8 and len(labels8) == 2, str(labels8))
+        await page_8.fill("#searchInput", "약국")
+        await page_8.wait_for_timeout(380)
+        check("v8 · '약국' 검색 1건", await page_8.locator(".visit-item").count() == 1,
+              str(await page_8.locator(".visit-item").count()))
+        await page_8.click("#searchClear")
+        await page_8.wait_for_timeout(320)
+
+        # 요약 약국비 → 약국만 보기
+        await page_8.click("#sumPharmacyBtn")
+        await page_8.wait_for_timeout(380)
+        check("v8 · 요약 약국비를 누르면 약국만", await page_8.locator(".visit-item").count() == 1
+              and await page_8.get_attribute('#modeFilters button[data-mode="pharmacy"]',
+                                             "aria-selected") == "true")
+        await page_8.click("#sumPharmacyBtn")
+        await page_8.wait_for_timeout(320)
+        check("v8 · 요약 약국비를 다시 누르면 전체", await page_8.locator(".visit-item").count() == 3,
+              str(await page_8.locator(".visit-item").count()))
+
+        # 15_v8_pharmacy_home_390 — 약국 필터를 켠 목록
+        await page_8.click('#modeFilters button[data-mode="pharmacy"]')
+        await page_8.wait_for_timeout(300)
+        await page_8.evaluate(
+            "() => { const el = document.querySelector('.filters');"
+            " window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 68); }")
+        await page_8.wait_for_timeout(360)
+        overflow = await page_8.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v8 · 390 약국 목록 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        shot15 = os.path.join(SHOTS, "15_v8_pharmacy_home_390.png")
+        await page_8.screenshot(path=shot15)
+        check("15_v8_pharmacy_home_390.png", os.path.getsize(shot15) > 20000)
+
+        # 16_v8_pharmacy_add_390 — 약국 기록 추가 시트
+        await page_8.click("#addBtn")
+        await page_8.wait_for_selector("#visitWrap:not([hidden])")
+        await page_8.wait_for_timeout(300)
+        await page_8.click('#kindSeg button[data-kind="pharmacy"]')
+        await page_8.wait_for_timeout(280)
+        await page_8.fill("#fHospital", "일산대학약국")
+        await page_8.fill("#fItem", "피부 연고")
+        await page_8.click('#rxChips button[data-rx="벤스의원 일산"]')
+        await page_8.fill("#fCost", "6000")
+        await settle(page_8)
+        await page_8.evaluate("() => { document.getElementById('visitBody').scrollTop = 0; }")
+        await page_8.wait_for_timeout(360)
+        overflow = await page_8.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v8 · 390 약국 입력 시트 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        seg_top = await page_8.evaluate(
+            "() => { const body = document.getElementById('visitBody');"
+            " return Math.round(document.getElementById('kindSeg').getBoundingClientRect().top"
+            " - body.getBoundingClientRect().top); }")
+        check("v8 · 입력 시트 맨 위가 병원·약국", 0 <= seg_top <= 140, str(seg_top))
+        shot16 = os.path.join(SHOTS, "16_v8_pharmacy_add_390.png")
+        await page_8.screenshot(path=shot16)
+        check("16_v8_pharmacy_add_390.png", os.path.getsize(shot16) > 20000)
+        await page_8.click("#visitClose")
+        await page_8.wait_for_timeout(260)
+        await page_8.click('#modeFilters button[data-mode="all"]')
+        await page_8.wait_for_timeout(280)
+
+        # 상세 — 약국 배지·처방 병원·수정
+        await open_detail(page_8, ph["id"])
+        check("v8 · 상세 제목이 약국명", (await page_8.inner_text("#detailTitle")) == "온누리약국",
+              await page_8.inner_text("#detailTitle"))
+        check("v8 · 상세 태그에 💊 약국",
+              "💊 약국" in (await page_8.inner_text("#detailBody .detail-tags")))
+        body8 = await page_8.inner_text("#detailBody")
+        check("v8 · 상세 처방 약·처방 병원", "처방 약 · 내용" in body8 and "처방 병원" in body8
+              and "벤스의원 일산" in body8, body8[:320])
+        await page_8.click("#detailEdit")
+        await page_8.wait_for_timeout(500)
+        check("v8 · 수정 제목 '약국 기록 수정'", (await page_8.inner_text("#visitTitle")) == "약국 기록 수정",
+              await page_8.inner_text("#visitTitle"))
+        check("v8 · 수정해도 약국·처방 병원 유지",
+              await page_8.get_attribute('#kindSeg button[data-kind="pharmacy"]', "aria-selected") == "true"
+              and (await page_8.input_value("#fRx")) == "벤스의원 일산")
+        await page_8.fill("#fCost", "9500")
+        await page_8.click("#visitSave")
+        await page_8.wait_for_timeout(700)
+        check("v8 · 수정 금액이 약국비에 반영", (await page_8.inner_text("#sumPharmacy")) == "9,500원",
+              await page_8.inner_text("#sumPharmacy"))
+        cards8 = await page_8.locator(".visit-item").all_inner_texts()
+        phc = [c for c in cards8 if "온누리약국" in c][0]
+        check("v8 · 수정 후 카드 9,500원", "9,500원" in phc and "처방: 벤스의원 일산" in phc, phc)
+
+        # 1280 에서도 약국 카드가 넘치지 않는다
+        raw8 = await page_8.evaluate("() => localStorage.getItem('hospitalnote.v1')")
+        ctx_d8, page_d8 = await new_page(browser, width=1280, height=900, storage=json.loads(raw8))
+        await goto(page_d8, port)
+        await page_d8.wait_for_timeout(400)
+        check("v8 · 1280 에서도 💊 약국 배지", "💊 약국" in (await page_d8.inner_text("#visitList")))
+        overflow = await page_d8.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v8 · 1280 약국 화면 가로 넘침 0", overflow <= 1, f"{overflow}px")
+        await ctx_d8.close()
+
+        # 삭제
+        await open_detail(page_8, ph["id"])
+        await page_8.click("#detailDelete")
+        await page_8.wait_for_selector("#confirmWrap:not([hidden])")
+        await page_8.wait_for_timeout(280)
+        await page_8.click("#confirmOk")
+        await page_8.wait_for_timeout(700)
+        check("v8 · 약국 기록 삭제 후 2건", await page_8.locator(".visit-item").count() == 2,
+              str(await page_8.locator(".visit-item").count()))
+        check("v8 · 삭제 후 약국비 0원", (await page_8.inner_text("#sumPharmacy")) == "0원",
+              await page_8.inner_text("#sumPharmacy"))
+        st8 = await state_of(page_8)
+        check("v8 · 병원 기록·결제권은 그대로", len(st8["pools"]) == 1 and len(st8["annuals"]) == 1
+              and all(v["kind"] == "hospital" for v in st8["visits"])
+              and (await page_8.inner_text("#annualBarMeta")) == "1건 · 480,000원",
+              str([len(st8["pools"]), len(st8["annuals"]), len(st8["visits"])]))
+        await ctx_8.close()
 
         # ─────────────────────────────────────────────
         print("\n[21] 오프라인 실행")

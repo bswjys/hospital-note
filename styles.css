@@ -20,6 +20,9 @@
   --pink-soft: #FFEDF3;
   --danger: #F04452;
   --danger-soft: #FFF0F1;
+  --mint: #12B886;
+  --mint-dark: #0B8162;
+  --mint-soft: #E4F7EF;
   --r-xl: 26px;
   --r-lg: 22px;
   --r-md: 16px;
@@ -427,6 +430,7 @@ p, h1, h2, h3 { margin: 0; }
 .sum-cell span { font-size: 11.5px; font-weight: 600; color: var(--ink-3); }
 .sum-cell strong { font-size: 17px; font-weight: 800; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
 .sum-blue { color: var(--blue-dark); }
+.sum-green { color: var(--mint-dark); }
 .sum-warn { color: var(--warn); }
 .sum-btn { border-radius: 0; }
 .sum-btn:active strong { opacity: .6; }
@@ -497,6 +501,8 @@ p, h1, h2, h3 { margin: 0; }
 .seg-sm button { padding: 7px 12px; font-size: 12.5px; border-radius: 8px; }
 .seg-lg button { padding: 11px 10px; font-size: 14px; }
 .seg-3 button { padding: 11px 4px; font-size: 12.5px; letter-spacing: -0.4px; }
+/* 선택한 쪽이 약국이면 글자도 민트톤으로 바꿔 색으로도 구분된다. */
+#kindSeg button[aria-selected="true"][data-kind="pharmacy"] { color: var(--mint-dark); }
 
 /* ── 칩 ───────────────────────── */
 .chip-row { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
@@ -514,7 +520,8 @@ p, h1, h2, h3 { margin: 0; }
 }
 .chip-row button:active { transform: scale(.96); }
 .chip-row button[aria-selected="true"] { background: var(--blue-soft); color: var(--blue-dark); font-weight: 800; }
-.modes { padding: 1px 0; }
+/* 약국 필터까지 다섯 개 — 좁은 화면에서는 한 줄에 다 담기게 접어 보여 준다. */
+.modes { padding: 1px 0; flex-wrap: wrap; overflow: visible; }
 .modes button { background: #fff; box-shadow: var(--shadow-soft); }
 .modes button[aria-selected="true"] { background: var(--ink); color: #fff; box-shadow: none; }
 
@@ -547,6 +554,16 @@ p, h1, h2, h3 { margin: 0; }
 }
 .who-me { background: var(--blue-soft); color: var(--blue-dark); }
 .who-wife { background: var(--pink-soft); color: var(--pink); }
+/* 약국 기록은 병원 기록과 한눈에 구분되게 민트톤 배지를 붙인다. */
+.kind-badge {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -0.1px;
+  white-space: nowrap;
+}
+.kind-badge.pharmacy { background: var(--mint-soft); color: var(--mint-dark); }
 .reimb-tag {
   margin-left: auto;
   padding: 2px 7px;
@@ -575,6 +592,16 @@ p, h1, h2, h3 { margin: 0; }
   margin-top: 2px;
   font-size: 13px;
   color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.visit-rx {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mint-dark);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1177,6 +1204,7 @@ input[type="date"].input, input[type="time"].input { min-width: 0; font-variant-
 .detail-v { flex: 1; font-size: 14px; font-weight: 600; color: var(--ink); word-break: break-word; text-align: right; }
 .detail-v.muted { color: var(--ink-3); font-weight: 500; }
 .detail-v .hl { color: var(--blue-dark); }
+.detail-v .hl-rx { color: var(--mint-dark); }
 .detail-memo {
   margin-top: 4px;
   padding: 13px 14px;

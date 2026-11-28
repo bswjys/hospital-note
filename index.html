@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>병원노트 · 진료비·사용가능액 관리</title>
-<meta name="description" content="병원 진료비를 기록하고, 바우처·선결제 사용가능액 잔액을 자동으로 계산해 드려요. 실비 청구와 다음 예약도 한눈에.">
+<meta name="description" content="병원 진료비와 약국 약값을 기록하고, 바우처·선결제 사용가능액 잔액을 자동으로 계산해 드려요. 실비 청구와 다음 예약도 한눈에.">
 <meta name="theme-color" content="#F2F4F6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,7 +12,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-<link rel="stylesheet" href="./styles.css?v=7">
+<link rel="stylesheet" href="./styles.css?v=8">
 </head>
 <body>
 <div class="app" id="app">
@@ -21,7 +21,7 @@
     <div class="brand">
       <img class="brand-mark" src="./icon.svg" alt="" width="40" height="40">
       <div class="brand-copy">
-        <p class="brand-sub">진료비 · 사용가능액</p>
+        <p class="brand-sub">진료·약국비 · 사용가능액</p>
         <h1 class="brand-title">병원노트</h1>
       </div>
     </div>
@@ -122,6 +122,14 @@
             <strong id="sumTotal">0원</strong>
           </div>
           <div class="sum-cell">
+            <span>병원비</span>
+            <strong id="sumHospital">0원</strong>
+          </div>
+          <button type="button" class="sum-cell sum-btn" id="sumPharmacyBtn" aria-label="약국 기록만 보기">
+            <span>약국비</span>
+            <strong class="sum-green" id="sumPharmacy">0원</strong>
+          </button>
+          <div class="sum-cell">
             <span>일회성 지출</span>
             <strong id="sumOneoff">0원</strong>
           </div>
@@ -140,7 +148,7 @@
             <circle cx="10.6" cy="10.6" r="6.6" fill="none" stroke="currentColor" stroke-width="2"/>
             <path d="M15.6 15.6 21 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
           </svg>
-          <input type="search" id="searchInput" placeholder="병원명 · 진료 항목 · 메모 검색" autocomplete="off" enterkeyhint="search" aria-label="검색">
+          <input type="search" id="searchInput" placeholder="병원·약국명 · 항목 · 메모 검색" autocomplete="off" enterkeyhint="search" aria-label="검색">
           <button type="button" class="search-clear" id="searchClear" aria-label="검색 지우기" hidden>×</button>
         </div>
 
@@ -158,6 +166,7 @@
           <button type="button" role="tab" data-mode="pool" aria-selected="false">사용가능액 차감</button>
           <button type="button" role="tab" data-mode="oneoff" aria-selected="false">일회성</button>
           <button type="button" role="tab" data-mode="unclaimed" aria-selected="false">실비 미청구</button>
+          <button type="button" role="tab" data-mode="pharmacy" aria-selected="false">💊 약국</button>
         </div>
       </div>
 
@@ -165,8 +174,8 @@
 
       <div class="empty" id="emptyState" hidden>
         <div class="empty-art" aria-hidden="true">🏥</div>
-        <p class="empty-title" id="emptyTitle">아직 진료 기록이 없어요</p>
-        <p class="empty-desc" id="emptyDesc">진료비를 적어 두면 사용가능액 잔액과<br>실비 청구할 건을 알아서 모아 드려요.</p>
+        <p class="empty-title" id="emptyTitle">아직 진료·약국 기록이 없어요</p>
+        <p class="empty-desc" id="emptyDesc">진료비와 약값을 적어 두면 사용가능액 잔액과<br>실비 청구할 건을 알아서 모아 드려요.</p>
         <button type="button" class="btn ghost" id="emptyReset" hidden>필터 초기화</button>
       </div>
     </main>
@@ -198,6 +207,15 @@
     </div>
 
     <div class="sheet-body" id="visitBody">
+      <!-- ⓪ 병원 · 약국 -->
+      <section class="field">
+        <p class="field-label">어디서 받았나요?</p>
+        <div class="seg seg-lg" id="kindSeg" role="tablist" aria-label="병원·약국 선택">
+          <button type="button" role="tab" data-kind="hospital" aria-selected="true">🏥 병원</button>
+          <button type="button" role="tab" data-kind="pharmacy" aria-selected="false">💊 약국</button>
+        </div>
+      </section>
+
       <!-- ① 진료 대상 -->
       <section class="field">
         <p class="field-label">진료 대상</p>
@@ -209,26 +227,33 @@
 
       <!-- ② 날짜 · 시간 -->
       <section class="field">
-        <label class="field-label" for="fDate">진료 날짜</label>
+        <label class="field-label" for="fDate" id="fDateLabel">진료 날짜</label>
         <div class="date-row">
           <input type="date" id="fDate" class="input">
           <button type="button" class="now-btn" id="nowBtn">지금</button>
         </div>
-        <label class="field-label mt" for="fTime">진료 시간 <span class="field-aside">모르면 비워 두세요</span></label>
+        <label class="field-label mt" for="fTime"><span id="fTimeLabelText">진료 시간</span> <span class="field-aside">모르면 비워 두세요</span></label>
         <input type="time" id="fTime" class="input">
       </section>
 
-      <!-- ③ 병원명 -->
+      <!-- ③ 병원명 / 약국명 -->
       <section class="field">
-        <label class="field-label" for="fHospital">병원명</label>
+        <label class="field-label" for="fHospital" id="fHospitalLabel">병원명</label>
         <input id="fHospital" class="input" placeholder="예: 일산차병원" autocomplete="off">
         <div class="chip-row quick" id="hospitalChips" aria-label="최근 병원"></div>
       </section>
 
-      <!-- ④ 진료 항목 -->
+      <!-- ④ 진료 항목 / 처방 약 -->
       <section class="field">
-        <label class="field-label" for="fItem">진료 항목</label>
+        <label class="field-label" for="fItem" id="fItemLabel">진료 항목</label>
         <input id="fItem" class="input" placeholder="예: 산부인과, 초음파" autocomplete="off">
+      </section>
+
+      <!-- ④-b 어느 병원 처방? (약국) -->
+      <section class="field" id="rxSection" hidden>
+        <label class="field-label" for="fRx">어느 병원 처방? <span class="field-aside">선택</span></label>
+        <input id="fRx" class="input" placeholder="예: 일산차병원" autocomplete="off">
+        <div class="chip-row quick" id="rxChips" aria-label="최근 병원에서 고르기"></div>
       </section>
 
       <!-- ⑤ 비용 · 결제 구분 -->
@@ -293,7 +318,7 @@
       </section>
 
       <!-- ⑦ 다음 예약 -->
-      <section class="field">
+      <section class="field" id="nextSection">
         <p class="field-label">다음 예약 <span class="field-aside">선택</span></p>
         <div class="date-row two">
           <input type="date" id="fNextDate" class="input" aria-label="다음 예약 날짜">
@@ -304,10 +329,10 @@
 
       <!-- ⑧ 사진 · 메모 -->
       <section class="field">
-        <p class="field-label">영수증·진료확인서 사진 <span class="field-aside">최대 2장</span></p>
+        <p class="field-label"><span id="photoLabelText">영수증·진료확인서 사진</span> <span class="field-aside">최대 2장</span></p>
         <div class="photo-grid" id="photoGrid"></div>
         <input type="file" id="photoInput" accept="image/*" multiple hidden>
-        <p class="field-hint">영수증이나 진료확인서를 찍어 두면 실비 청구할 때 편해요.<br>사진을 누르면 크게 볼 수 있어요.</p>
+        <p class="field-hint" id="photoHint">영수증이나 진료확인서를 찍어 두면 실비 청구할 때 편해요.<br>사진을 누르면 크게 볼 수 있어요.</p>
         <label class="field-label mt" for="fMemo">메모</label>
         <textarea id="fMemo" class="input" rows="3" placeholder="예: 피임약 처방, 다음 달 피검사"></textarea>
       </section>
@@ -586,6 +611,6 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="./app.js?v=7"></script>
+<script src="./app.js?v=8"></script>
 </body>
 </html>

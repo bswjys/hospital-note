@@ -117,8 +117,10 @@ function normaliseVisits(visits) {
       target: v.target === 'wife' ? 'wife' : 'me',
       date: String(v.date || todayISO()),
       time: String(v.time || ''),
+      kind: v.kind === 'pharmacy' ? 'pharmacy' : 'hospital',
       hospital: String(v.hospital || '').slice(0, 60),
       item: String(v.item || '').slice(0, 80),
+      rxHospital: String(v.rxHospital || '').slice(0, 60),
       cost: Math.max(0, Math.round(Number(v.cost) || 0)),
       annualCost: Math.max(0, Math.round(Number(v.annualCost != null ? v.annualCost : v.annualAmount) || 0)),
       annualCount: Math.max(0, Math.round(Number(v.annualCount) || 0)),
@@ -301,6 +303,14 @@ function dday(iso) {
 }
 function timeLabel(time) { return /^\d{2}:\d{2}$/.test(time || '') ? time : ''; }
 function whoLabel(target) { return target === 'wife' ? '아내' : '나'; }
+/* 기록 종류 — v7까지의 기록은 모두 병원 기록(kind 없음)으로 본다. */
+function isPharmacy(v) { return !!(v && v.kind === 'pharmacy'); }
+function placeFallback(v) { return isPharmacy(v) ? '약국' : '병원'; }
+function costOfKind(pharmacy) {
+  return state.visits
+    .filter((v) => isPharmacy(v) === !!pharmacy)
+    .reduce((sum, v) => sum + (Number(v.cost) || 0), 0);
+}
 
 function toast(message) {
   const el = $('#toast');
@@ -470,7 +480,7 @@ function annualLedger(pass) {
 function nextAppointment() {
   const today = todayISO();
   const upcoming = state.visits
-    .filter((v) => v.nextDate && v.nextDate >= today)
+    .filter((v) => !isPharmacy(v) && v.nextDate && v.nextDate >= today)
     .sort((a, b) => {
       const ka = `${a.nextDate} ${a.nextTime || '99:99'}`;
       const kb = `${b.nextDate} ${b.nextTime || '99:99'}`;
@@ -696,9 +706,9 @@ function renderHistory(voucher) {
       const v = e.visit;
       return `
         <li class="history-item visit">
-          <span class="history-icon" aria-hidden="true">🏥</span>
+          <span class="history-icon" aria-hidden="true">${isPharmacy(v) ? '💊' : '🏥'}</span>
           <span class="history-copy">
-            <strong>${esc(v.hospital || '진료')}</strong>
+            <strong>${esc(v.hospital || placeFallback(v))}</strong>
             <small>${esc(fmtMD(v.date))}${timeLabel(v.time) ? ' ' + esc(timeLabel(v.time)) : ''} 차감</small>
           </span>
           <span class="history-money">
@@ -754,6 +764,8 @@ function renderSummary() {
     .filter((v) => v.payMode === 'oneoff')
     .reduce((s, v) => s + v.cost, 0);
   $('#sumOneoff').textContent = won(oneoff);
+  $('#sumHospital').textContent = won(costOfKind(false));
+  $('#sumPharmacy').textContent = won(costOfKind(true));
   const pending = state.visits.filter((v) => v.reimb === 'pending').length;
   $('#sumUnclaimed').textContent = `${pending}건`;
 
@@ -765,20 +777,30 @@ function renderSummary() {
   chip.textContent = `남은 사용가능액 ${won(remain)}`;
 }
 
-function filteredVisits() {
+/* 검색어는 병원·약국 이름, 처방 약·처방 병원, 메모에서 찾는다. */
+function searchHay(v) {
+  return `${v.hospital} ${v.item} ${v.rxHospital || ''} ${v.memo}${isPharmacy(v) ? ' 약국' : ''}`.toLowerCase();
+}
+
+function visitMatches(v) {
+  if (ui.target !== 'all' && v.target !== ui.target) return false;
+  if (ui.mode === 'pharmacy') {
+    if (!isPharmacy(v)) return false;
+  } else if (ui.mode === 'pool' && v.payMode !== 'pool') {
+    return false;
+  } else if (ui.mode === 'oneoff' && v.payMode !== 'oneoff') {
+    return false;
+  } else if (ui.mode === 'unclaimed' && v.reimb !== 'pending') {
+    return false;
+  }
   const q = ui.q.trim().toLowerCase();
+  if (q && !searchHay(v).includes(q)) return false;
+  return true;
+}
+
+function filteredVisits() {
   return state.visits
-    .filter((v) => {
-      if (ui.target !== 'all' && v.target !== ui.target) return false;
-      if (ui.mode === 'pool' && v.payMode !== 'pool') return false;
-      if (ui.mode === 'oneoff' && v.payMode !== 'oneoff') return false;
-      if (ui.mode === 'unclaimed' && v.reimb !== 'pending') return false;
-      if (q) {
-        const hay = `${v.hospital} ${v.item} ${v.memo}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
+    .filter(visitMatches)
     .sort((a, b) => {
       const ka = `${a.date} ${timeLabel(a.time) || '00:00'}`;
       const kb = `${b.date} ${timeLabel(b.time) || '00:00'}`;
@@ -792,7 +814,7 @@ function renderList() {
   const items = filteredVisits();
 
   const targetLabel = { all: '전체', me: '나', wife: '아내' }[ui.target];
-  const modeLabel = { all: '', pool: '차감', oneoff: '일회성', unclaimed: '실비 미청구' }[ui.mode];
+  const modeLabel = { all: '', pool: '차감', oneoff: '일회성', unclaimed: '실비 미청구', pharmacy: '약국' }[ui.mode];
   $('#listCount').textContent = `${[targetLabel, modeLabel].filter(Boolean).join(' · ')} ${items.length}건`;
 
   list.innerHTML = items.map(visitCard).join('');
@@ -800,6 +822,7 @@ function renderList() {
 }
 
 function visitCard(v) {
+  const pharmacy = isPharmacy(v);
   const pool = v.poolId ? poolById(v.poolId) : null;
   const annualPass = v.annualId ? annualById(v.annualId) : null;
   const countPay = v.payMode === 'annual' && annualIsCount(annualPass);
@@ -834,13 +857,15 @@ function visitCard(v) {
         <span class="visit-top">
           <span class="visit-date">${esc(fmtMD(v.date))} (${esc(fmtWD(v.date))})</span>
           ${timeLabel(v.time) ? `<span class="visit-time">${esc(timeLabel(v.time))}</span>` : ''}
+          ${pharmacy ? '<span class="kind-badge pharmacy">💊 약국</span>' : ''}
           <span class="who ${v.target === 'wife' ? 'who-wife' : 'who-me'}">${whoLabel(v.target)}</span>
           ${reimbTag}
         </span>
         <span class="visit-mid">
           <span class="visit-main">
-            <span class="visit-hospital">${esc(v.hospital || '병원')}</span>
+            <span class="visit-hospital">${esc(v.hospital || placeFallback(v))}</span>
             ${v.item ? `<span class="visit-items">${esc(v.item)}</span>` : ''}
+            ${pharmacy && v.rxHospital ? `<span class="visit-rx">처방: ${esc(v.rxHospital)}</span>` : ''}
           </span>
           <span class="visit-cost">
             <strong>${priceText}</strong>
@@ -891,9 +916,9 @@ function renderEmpty(count) {
   }
   empty.hidden = false;
   const noneAtAll = state.visits.length === 0;
-  $('#emptyTitle').textContent = noneAtAll ? '아직 진료 기록이 없어요' : '조건에 맞는 기록이 없어요';
+  $('#emptyTitle').textContent = noneAtAll ? '아직 진료·약국 기록이 없어요' : '조건에 맞는 기록이 없어요';
   $('#emptyDesc').innerHTML = noneAtAll
-    ? '진료비를 적어 두면 사용가능액 잔액과<br>실비 청구할 건을 알아서 모아 드려요.'
+    ? '진료비와 약값을 적어 두면 사용가능액 잔액과<br>실비 청구할 건을 알아서 모아 드려요.'
     : '검색어나 필터를 바꿔 보세요.';
   $('#emptyReset').hidden = noneAtAll;
 }
@@ -909,6 +934,8 @@ function openVisit(id) {
   const edit = id ? state.visits.find((v) => v.id === id) : null;
   if (edit) {
     form = { ...edit, photos: [...edit.photos] };
+    form.kind = isPharmacy(edit) ? 'pharmacy' : 'hospital';
+    form.rxHospital = edit.rxHospital || '';
     // 기록에 연결됐던 사용가능액·연간권을 지운 경우엔 남아 있는 것으로 바꿔 준다.
     if (form.payMode === 'pool' && !poolById(form.poolId)) {
       form.poolId = state.pools.length ? state.pools[0].id : null;
@@ -923,11 +950,13 @@ function openVisit(id) {
     const payMode = state.annuals.length ? 'annual' : 'oneoff';
     form = {
       id: null,
+      kind: 'hospital',
       target: 'me',
       date: todayISO(),
       time: '',
       hospital: '',
       item: '',
+      rxHospital: '',
       cost: 0,
       annualCost: 0,
       annualCount: 1,
@@ -980,6 +1009,7 @@ function fillVisitForm() {
   $('#fNextDate').value = form.nextDate || '';
   $('#fNextTime').value = form.nextTime || '';
   $('#fMemo').value = form.memo || '';
+  renderVisitKind();
   renderHospitalChips();
   renderPoolPick();
   renderPayState();
@@ -987,10 +1017,73 @@ function fillVisitForm() {
   renderNextCalc();
 }
 
-function renderHospitalChips() {
-  const wrap = $('#hospitalChips');
+/* 병원 · 약국 선택에 따라 입력칸 이름·안내·칸 구성을 바꾼다. */
+const KIND_COPY = {
+  hospital: {
+    date: '진료 날짜', time: '진료 시간',
+    place: '병원명', placePh: '예: 일산차병원',
+    item: '진료 항목', itemPh: '예: 산부인과, 초음파',
+    photo: '영수증·진료확인서 사진',
+    photoHint: '영수증이나 진료확인서를 찍어 두면 실비 청구할 때 편해요.<br>사진을 누르면 크게 볼 수 있어요.',
+    memoPh: '예: 피임약 처방, 다음 달 피검사',
+    title: '진료 기록',
+  },
+  pharmacy: {
+    date: '약 받은 날짜', time: '약 받은 시간',
+    place: '약국명', placePh: '예: 온누리약국, 일산대학약국',
+    item: '처방 약 · 내용', itemPh: '예: 감기약 3일분, 피부 연고',
+    photo: '영수증·약봉투·처방전 사진',
+    photoHint: '영수증이나 약봉투·처방전을 찍어 두면 실비 청구할 때 편해요.<br>사진을 누르면 크게 볼 수 있어요.',
+    memoPh: '예: 감기약 3일분, 다음에 또 사기',
+    title: '약국 기록',
+  },
+};
+
+function renderVisitKind() {
+  if (!form) return;
+  const pharmacy = form.kind === 'pharmacy';
+  const copy = pharmacy ? KIND_COPY.pharmacy : KIND_COPY.hospital;
+  setSeg('#kindSeg', 'kind', pharmacy ? 'pharmacy' : 'hospital');
+  $('#visitTitle').textContent = `${copy.title} ${form.id ? '수정' : '추가'}`;
+  $('#fDateLabel').textContent = copy.date;
+  $('#fTimeLabelText').textContent = copy.time;
+  $('#fHospitalLabel').textContent = copy.place;
+  $('#fHospital').placeholder = copy.placePh;
+  $('#fItemLabel').textContent = copy.item;
+  $('#fItem').placeholder = copy.itemPh;
+  $('#photoLabelText').textContent = copy.photo;
+  $('#photoHint').innerHTML = copy.photoHint;
+  $('#fMemo').placeholder = copy.memoPh;
+  $('#rxSection').hidden = !pharmacy;
+  $('#fRx').value = form.rxHospital || '';
+  // 약국에서는 다음 병원 예약을 받지 않는다.
+  $('#nextSection').hidden = pharmacy;
+  renderRxChips();
+}
+
+/* 약국 기록에서 '어느 병원 처방?'을 최근 병원 이름 3개로 바로 채운다. */
+function renderRxChips() {
+  const wrap = $('#rxChips');
+  if (!wrap) return;
   const seen = [];
   [...state.visits]
+    .filter((v) => !isPharmacy(v))
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
+    .forEach((v) => {
+      const name = (v.hospital || '').trim();
+      if (name && !seen.includes(name)) seen.push(name);
+    });
+  const items = seen.slice(0, 3);
+  wrap.innerHTML = items.map((name) => `<button type="button" data-rx="${esc(name)}">${esc(name)}</button>`).join('');
+  wrap.hidden = items.length === 0;
+}
+
+function renderHospitalChips() {
+  const wrap = $('#hospitalChips');
+  const wantPharmacy = !!(form && form.kind === 'pharmacy');
+  const seen = [];
+  [...state.visits]
+    .filter((v) => isPharmacy(v) === wantPharmacy)
     .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))
     .forEach((v) => {
       const name = (v.hospital || '').trim();
@@ -1240,8 +1333,9 @@ async function handlePhotoFiles(files) {
 
 function saveVisit() {
   const wasEdit = !!form.id;
+  const pharmacy = form.kind === 'pharmacy';
   if (!form.hospital.trim()) {
-    toast('병원명을 적어 주세요.');
+    toast(pharmacy ? '약국명을 적어 주세요.' : '병원명을 적어 주세요.');
     $('#fHospital').focus();
     return;
   }
@@ -1262,11 +1356,13 @@ function saveVisit() {
   const now = Date.now();
   const record = {
     id: form.id || uid('visit'),
+    kind: pharmacy ? 'pharmacy' : 'hospital',
     target: form.target === 'wife' ? 'wife' : 'me',
     date: form.date || todayISO(),
     time: timeLabel(form.time),
     hospital: form.hospital.trim().slice(0, 60),
     item: form.item.trim().slice(0, 80),
+    rxHospital: pharmacy ? (form.rxHospital || '').trim().slice(0, 60) : '',
     cost: Math.max(0, Math.round(Number(form.cost) || 0)),
     annualCost: Math.max(0, Math.round(Number(form.annualCost) || 0)),
     annualCount: annualPass && annualIsCount(annualPass)
@@ -1278,8 +1374,8 @@ function saveVisit() {
     payMode: form.payMode === 'oneoff' ? 'oneoff' : form.payMode === 'annual' ? 'annual' : 'pool',
     poolId: form.payMode === 'pool' ? form.poolId : null,
     reimb: form.reimb,
-    nextDate: form.nextDate || '',
-    nextTime: form.nextDate ? timeLabel(form.nextTime) : '',
+    nextDate: pharmacy ? '' : (form.nextDate || ''),
+    nextTime: pharmacy ? '' : (form.nextDate ? timeLabel(form.nextTime) : ''),
     photos: [...form.photos],
     memo: form.memo.trim().slice(0, 400),
     createdAt: now,
@@ -1301,22 +1397,11 @@ function saveVisit() {
   form = null;
   ensureVisible(record);
   renderAll();
-  toast(wasEdit ? '수정했어요' : '진료 기록을 저장했어요');
+  toast(wasEdit ? '수정했어요' : (pharmacy ? '약국 기록을 저장했어요' : '진료 기록을 저장했어요'));
 }
 
 function ensureVisible(record) {
-  const matches = () => {
-    if (ui.target !== 'all' && record.target !== ui.target) return false;
-    if (ui.mode === 'pool' && record.payMode !== 'pool') return false;
-    if (ui.mode === 'oneoff' && record.payMode !== 'oneoff') return false;
-    if (ui.mode === 'unclaimed' && record.reimb !== 'pending') return false;
-    if (ui.q.trim()) {
-      const hay = `${record.hospital} ${record.item} ${record.memo}`.toLowerCase();
-      if (!hay.includes(ui.q.trim().toLowerCase())) return false;
-    }
-    return true;
-  };
-  if (matches()) return;
+  if (visitMatches(record)) return;
   ui.target = 'all';
   ui.mode = 'all';
   ui.q = '';
@@ -1345,18 +1430,24 @@ function renderDetail() {
   const countPay = v.payMode === 'annual' && annualIsCount(annualPass);
 
   const tags = [
+    isPharmacy(v) ? '<span class="kind-badge pharmacy">💊 약국</span>' : '',
     `<span class="who ${v.target === 'wife' ? 'who-wife' : 'who-me'}">${whoLabel(v.target)}</span>`,
     annualOnly
       ? '<span class="pay pay-annual">연간권 등록</span>'
       : v.payMode === 'annual'
         ? '<span class="pay pay-annual">연간권 차감</span>'
         : `<span class="pay ${v.payMode === 'pool' ? 'pay-pool' : 'pay-oneoff'}">${v.payMode === 'pool' ? '사용가능액 차감' : '일회성 지출'}</span>`,
-  ];
+  ].filter(Boolean);
   if (v.reimb === 'pending') tags.push('<span class="reimb-tag pending">실비 청구 전</span>');
   if (v.reimb === 'done') tags.push('<span class="reimb-tag done">실비 청구 완료</span>');
 
   const rows = [];
-  rows.push(row('진료 항목', v.item ? esc(v.item) : '—', v.item ? '' : 'muted'));
+  rows.push(row(v.kind === 'pharmacy' ? '처방 약 · 내용' : '진료 항목', v.item ? esc(v.item) : '—', v.item ? '' : 'muted'));
+  if (v.kind === 'pharmacy') {
+    rows.push(v.rxHospital
+      ? row('처방 병원', `<span class="hl-rx">${esc(v.rxHospital)}</span>`)
+      : row('처방 병원', '적지 않음', 'muted'));
+  }
   if (v.cost > 0 || countPay) {
     rows.push(row('결제 구분', v.payMode === 'pool'
       ? `${esc(pool ? pool.name : '사용가능액')}에서 차감`
@@ -1398,7 +1489,7 @@ function renderDetail() {
     ? `<div class="detail-photos">${v.photos.map((src, i) => `<button type="button" data-zoom="${i}" aria-label="사진 ${i + 1} 크게 보기"><img src="${src}" alt="첨부 사진 ${i + 1}"></button>`).join('')}</div>`
     : '';
 
-  $('#detailTitle').textContent = v.hospital || '진료 상세';
+  $('#detailTitle').textContent = v.hospital || (v.kind === 'pharmacy' ? '약국 상세' : '진료 상세');
   const heroCost = countPay
     ? (v.cost > 0 ? `${comma(v.cost)}원` : countFmt(annualUsesOf(v) || 1))
     : `${comma(annualOnly ? v.annualCost : v.cost)}원`;
@@ -1406,7 +1497,7 @@ function renderDetail() {
     <div class="detail-hero">
       <div class="detail-tags">${tags.join('')}</div>
       <p class="detail-cost">${heroCost}${annualOnly ? '<span class="detail-cost-tag">연간 결제권</span>' : ''}</p>
-      <p class="detail-sub">${esc(v.hospital || '병원')}</p>
+      <p class="detail-sub">${esc(v.hospital || placeFallback(v))}</p>
       <p class="detail-sub">${fmtFull(v.date)} (${fmtWD(v.date)})${timeLabel(v.time) ? ' · ' + esc(timeLabel(v.time)) : ''}</p>
     </div>
     <div class="detail-rows">${rows.join('')}</div>
@@ -1823,9 +1914,9 @@ function renderAnnualDetail() {
         const v = e.visit;
         return `
           <li class="history-item visit">
-            <span class="history-icon" aria-hidden="true">🏥</span>
+            <span class="history-icon" aria-hidden="true">${isPharmacy(v) ? '💊' : '🏥'}</span>
             <span class="history-copy">
-              <strong>${esc(v.hospital || '진료')}</strong>
+              <strong>${esc(v.hospital || placeFallback(v))}</strong>
               <small>${esc(fmtMD(v.date))}${timeLabel(v.time) ? ' ' + esc(timeLabel(v.time)) : ''} 차감</small>
             </span>
             <span class="history-money">
@@ -2098,6 +2189,16 @@ function bindEvents() {
     }
   });
 
+  // 요약 → 약국 기록만 보기
+  $('#sumPharmacyBtn').addEventListener('click', () => {
+    ui.mode = ui.mode === 'pharmacy' ? 'all' : 'pharmacy';
+    renderFilters();
+    renderList();
+    if (window.innerWidth < 960) {
+      $('.main').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
+
   // 필터
   $('#targetFilters').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-target]');
@@ -2151,6 +2252,30 @@ function bindEvents() {
   $('#addBtn').addEventListener('click', () => openVisit(null));
   $('#visitClose').addEventListener('click', () => { hide('#visitWrap'); form = null; });
   $('#visitSave').addEventListener('click', () => saveVisit());
+
+  // 병원 ↔ 약국 전환 — 약국은 일회성 결제가 기본이고 다음 예약은 받지 않는다.
+  $('#kindSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-kind]');
+    if (!b || !form) return;
+    const next = b.dataset.kind === 'pharmacy' ? 'pharmacy' : 'hospital';
+    if (next === form.kind) return;
+    form.kind = next;
+    if (next === 'pharmacy') {
+      form.payMode = 'oneoff';
+      form.nextDate = '';
+      form.nextTime = '';
+      $('#fNextDate').value = '';
+      $('#fNextTime').value = '';
+    }
+    fillVisitForm();
+  });
+  $('#fRx').addEventListener('input', (e) => { if (form) form.rxHospital = e.target.value; });
+  $('#rxChips').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-rx]');
+    if (!b || !form) return;
+    form.rxHospital = b.dataset.rx;
+    $('#fRx').value = form.rxHospital;
+  });
 
   $('#targetSeg').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-target]');
