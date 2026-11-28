@@ -4,7 +4,7 @@
     LD_LIBRARY_PATH=/workspace/.browserlibs/lib python3 test_app.py
 
 검증 항목
-  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v10 · ?v=10
+  · PWA 자원(manifest·sw·아이콘)과 첫 화면, sw 캐시 hospital-note-v11 · ?v=11
   · v10 전체 요약 — `일회성 지출` 칸을 빼고 5칸(남은 사용가능액·총 충전액 / 병원비·약국비 / 실비 미청구 전체 너비)으로 정돈
   · v10 병원비·약국비는 **실제로 돈을 낸 일회성 기록만** — 결제권·사용가능액 차감분은 빼고(`사용한 금액`에 그대로)
   · v9 시점별 잔액 — 진료 목록 카드의 결제권 박스가 '그 진료 직후 당시' 남은 금액(횟수)을 보여 줌
@@ -39,7 +39,10 @@
   · 시트 overflow-x hidden · overscroll-behavior contain · touch-action pan-y
   · 아이폰 화면 고정 — viewport·입력 16px 이상·touch-action
   · 390 / 1280 가로 넘침 0 · 오프라인 · 콘솔 오류 0 · 외부 전송 0
-  · 스크린샷 downloads/hospital_note/19_v10_summary_390 · 17_v9_home_2x2_390 · 18_v9_list_balance_390
+  · v11 사진 자르기(크롭) — 사진을 고르면 바로 크롭 화면, 네 모서리 핸들·박스 이동 드래그,
+    비율 자유/1:1/3:4/4:3 · ↺ 90° 회전 · `원본 그대로`/`자르기 적용`(잘라 JPEG 압축) · 여러 장은 1/N 순서
+  · 스크린샷 downloads/hospital_note/21_v11_crop_modal_390 · 19_v10_summary_390 · 17_v9_home_2x2_390
+    · 18_v9_list_balance_390
     (그밖에 15_v8_pharmacy_home_390 · 16_v8_pharmacy_add_390, 12_v6·13_v6·14_v7 것)
 """
 import asyncio
@@ -171,6 +174,62 @@ def make_receipt(path):
     return path
 
 
+def make_plain_photo(path):
+    """종이처럼 도드라지는 영역이 없는 사진 — 자동 맞춤이 기본 사각형으로 물러나는지 확인용."""
+    W, H = 900, 1200
+    img = Image.new("RGB", (W, H), "#E6E3DD")
+    d = ImageDraw.Draw(img)
+    for y in range(H):
+        v = 228 - int(10 * y / H)
+        d.line([0, y, W, y], fill=(v, v - 2, v - 6))
+    grain = Image.effect_noise((W, H), 10).convert("RGB")
+    img = Image.blend(img, grain, 0.05)
+    img.save(path, "PNG")
+    return path
+
+
+def make_receipt_on_desk(path):
+    """어두운 책상 위에 놓인 밝은 영수증 — 자동 맞춤(자동 영역 감지) 확인용.
+    영수증이 차지하는 비율을 함께 돌려준다."""
+    W, H = 1200, 1600
+    img = Image.new("RGB", (W, H), "#3A342C")
+    d = ImageDraw.Draw(img)
+    for i in range(70):
+        y0 = i * 24
+        shade = 62 + (i * 7) % 20
+        d.line([0, y0, W, y0 + (i % 4)], fill=(shade, shade - 8, shade - 18), width=7)
+    x1, y1, x2, y2 = 240, 220, 960, 1180
+    d.rectangle([x1 + 12, y1 + 16, x2 + 16, y2 + 18], fill="#221D17")   # 그림자
+    d.rectangle([x1, y1, x2, y2], fill="#FBFAF7")                        # 영수증
+    kr = "/usr/share/fonts/pickle-hwp/NotoSansCJKkr-Regular.otf"
+
+    def font(size):
+        try:
+            return ImageFont.truetype(kr, size)
+        except Exception:
+            try:
+                return ImageFont.load_default(size=size)
+            except Exception:
+                return ImageFont.load_default()
+
+    d.rectangle([x1, y1, x2, y1 + 120], fill="#1B64DA")
+    d.text((x1 + 40, y1 + 22), "일산차병원", fill="white", font=font(52))
+    d.text((x1 + 40, y1 + 82), "진료비 영수증", fill="#CFE2FF", font=font(30))
+    y = y1 + 190
+    for label, price in (("진찰료", "42,000"), ("초음파 검사", "68,000"), ("처방 및 조제", "10,000")):
+        d.text((x1 + 40, y), label, fill="#333333", font=font(30))
+        d.text((x2 - 300, y), price, fill="#333333", font=font(30))
+        y += 74
+    d.line([x1 + 40, y + 10, x2 - 40, y + 10], fill="#CCCCCC", width=3)
+    y += 70
+    d.text((x1 + 40, y), f"진료일 {TODAY.isoformat()}  10:30", fill="#555555", font=font(26))
+    d.text((x1 + 40, y + 54), "환자 백승우", fill="#555555", font=font(26))
+    grain = Image.effect_noise((W, H), 16).convert("RGB")
+    img = Image.blend(img, grain, 0.08)
+    img.save(path, "PNG")
+    return path, {"x": x1 / W, "y": y1 / H, "w": (x2 - x1) / W, "h": (y2 - y1) / H}
+
+
 # ── 서버 ─────────────────────────
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -261,13 +320,30 @@ def start_server():
 
 # ── 페이지 ─────────────────────────
 async def new_page(browser, width=390, height=844, storage=None, clear=True):
-    ctx = await browser.new_context(
-        viewport={"width": width, "height": height},
-        device_scale_factor=2,
-        accept_downloads=True,
-        locale="ko-KR",
-    )
-    page = await ctx.new_page()
+    last = None
+    ctx = None
+    page = None
+    for _ in range(3):
+        try:
+            ctx = await browser.new_context(
+                viewport={"width": width, "height": height},
+                device_scale_factor=2,
+                accept_downloads=True,
+                locale="ko-KR",
+            )
+            page = await ctx.new_page()
+            break
+        except Exception as exc:   # 렌더러가 한 번 죽으면 새 컨텍스트로 다시
+            last = exc
+            page = None
+            if ctx is not None:
+                try:
+                    await ctx.close()
+                except Exception:
+                    pass
+            await asyncio.sleep(0.8)
+    if page is None:
+        raise last
     page.on("console", lambda m: ERRORS.append(f"[{m.type}] {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: ERRORS.append(f"[pageerror] {e}"))
     page.on(
@@ -320,10 +396,44 @@ async def open_annual_picker(page):
     await page.wait_for_timeout(220)
 
 
+async def crop_upload(page, files, mode="apply", expect=None, sel="#photoInput"):
+    """사진을 고르면 크롭 화면이 뜬다 — 자르기 적용(또는 원본 그대로)까지 마쳐 붙인다."""
+    files = [files] if isinstance(files, str) else list(files)
+    count = expect if expect is not None else len(files)
+    await page.set_input_files(sel, files)
+    for _ in range(count):
+        await page.wait_for_selector("#cropWrap:not([hidden])", timeout=15000)
+        await page.wait_for_timeout(200)
+        await page.click("#cropApply" if mode == "apply" else "#cropOriginal")
+        await page.wait_for_timeout(220)
+    await page.wait_for_function("() => document.getElementById('cropWrap').hidden", timeout=15000)
+    await page.wait_for_timeout(120)
+
+
+async def crop_box(page):
+    return await page.evaluate("""() => {
+        const b = document.getElementById('cropBox').getBoundingClientRect();
+        const f = document.getElementById('cropFrame').getBoundingClientRect();
+        return { x: b.x - f.x, y: b.y - f.y, w: b.width, h: b.height, fw: f.width, fh: f.height };
+    }""")
+
+
+async def crop_drag(page, target, dx, dy):
+    """크롭 박스(또는 모서리 핸들)를 손가락처럼 끌어 본다."""
+    box = await page.locator(target).bounding_box()
+    await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    await page.mouse.down()
+    await page.mouse.move(box["x"] + box["width"] / 2 + dx, box["y"] + box["height"] / 2 + dy, steps=12)
+    await page.mouse.up()
+    await page.wait_for_timeout(180)
+
+
 async def run():
     os.makedirs(SHOTS, exist_ok=True)
     os.makedirs(FIX, exist_ok=True)
     photo_path = make_receipt(os.path.join(FIX, "receipt.png"))
+    desk_path, desk_rect = make_receipt_on_desk(os.path.join(FIX, "receipt_on_desk.png"))
+    plain_path = make_plain_photo(os.path.join(FIX, "plain.png"))
     annual_end = add_months(TODAY, 12)
     annual_dday = f"D-{(annual_end - TODAY).days}"
 
@@ -412,10 +522,10 @@ async def run():
         check("manifest 테마", manifest.get("theme_color") == "#F2F4F6")
         check("manifest standalone", manifest.get("display") == "standalone")
         sw = await page0.evaluate("fetch('./sw.js').then(r => r.text())")
-        check("sw 캐시 이름 hospital-note-v10", "hospital-note-v10" in sw)
-        check("sw가 v10 자원을 미리 받음", "styles.css?v=10" in sw and "app.js?v=10" in sw)
+        check("sw 캐시 이름 hospital-note-v11", "hospital-note-v11" in sw)
+        check("sw가 v11 자원을 미리 받음", "styles.css?v=11" in sw and "app.js?v=11" in sw)
         html = await page0.evaluate("fetch('./index.html').then(r => r.text())")
-        check("index ?v=10", "styles.css?v=10" in html and "app.js?v=10" in html)
+        check("index ?v=11", "styles.css?v=11" in html and "app.js?v=11" in html)
         for asset in ["icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png",
                       "manifest.webmanifest", "icon-maskable-512.png"]:
             ok = await page0.evaluate(f"fetch('./{asset}').then(r => r.ok)")
@@ -533,9 +643,9 @@ async def run():
         calc = await page0.inner_text("#nextCalc")
         check("다음 예약 미리보기", full(NEXT_DATE) in calc and "D-7" in calc, calc)
 
-        await page0.set_input_files("#photoInput", [photo_path])
+        await crop_upload(page0, photo_path)
         await page0.wait_for_selector(".photo-cell")
-        await page0.wait_for_timeout(300)
+        await page0.wait_for_timeout(200)
         check("사진 1장 첨부", await page0.locator(".photo-cell").count() == 1)
         stored = await page0.evaluate("() => window.__hospital.form.photos[0]")
         check("사진은 data URL JPEG", stored.startswith("data:image/jpeg;base64,"), stored[:32])
@@ -543,8 +653,7 @@ async def run():
         with Image.open(io.BytesIO(raw)) as im:
             check("사진 900px 이하", max(im.size) <= 900, str(im.size))
             check("사진 비율 유지(3:4)", abs(im.size[0] / im.size[1] - 3 / 4) < 0.03, str(im.size))
-        await page0.set_input_files("#photoInput", [photo_path])
-        await page0.wait_for_timeout(500)
+        await crop_upload(page0, photo_path)
         check("사진 2장까지", await page0.locator(".photo-cell").count() == 2)
         await page0.set_input_files("#photoInput", [photo_path])
         await page0.wait_for_timeout(500)
@@ -1938,9 +2047,9 @@ async def run():
         await page_8.fill("#fCost", "8500")
         await page_8.fill("#fTime", "10:40")
         await page_8.click('#reimbSeg button[data-reimb="pending"]')
-        await page_8.set_input_files("#photoInput", [photo_path])
+        await crop_upload(page_8, photo_path)
         await page_8.wait_for_selector(".photo-cell")
-        await page_8.wait_for_timeout(450)
+        await page_8.wait_for_timeout(200)
         check("v8 · 약국 기록 사진 1장(약봉투)", await page_8.locator(".photo-cell").count() == 1)
         await page_8.click("#visitSave")
         await page_8.wait_for_timeout(750)
@@ -2437,7 +2546,169 @@ async def run():
         await ctx_10.close()
 
         # ─────────────────────────────────────────────
-        print("\n[21] 오프라인 실행")
+        print("\n[21] v11 · 사진 자르기(크롭) — 고르면 바로 크롭, 비율·회전·드래그·적용")
+        ctx_c, page_c = await new_page(browser)
+        await goto(page_c, port)
+        await open_form(page_c)
+
+        # 여러 장을 한 번에 골라도 1 / N 순서로 한 장씩 (어두운 책상 위 영수증)
+        await page_c.set_input_files("#photoInput", [desk_path, desk_path])
+        await page_c.wait_for_selector("#cropWrap:not([hidden])", timeout=12000)
+        await page_c.wait_for_timeout(340)
+        check("v11 · 사진을 고르면 크롭 화면이 먼저 뜬다", await page_c.is_visible("#cropWrap"))
+        check("v11 · 크롭 중 배경 스크롤 잠금(body.modal-open)",
+              "modal-open" in (await page_c.get_attribute("body", "class") or ""),
+              await page_c.get_attribute("body", "class"))
+        check("v11 · 크롭 전에는 사진이 안 붙는다", await page_c.locator(".photo-cell").count() == 0)
+        check("v11 · 여러 장이면 1 / 2 표시",
+              (await page_c.inner_text("#cropCount")).replace(" ", "") == "1/2",
+              await page_c.inner_text("#cropCount"))
+        labels = await page_c.eval_on_selector_all("#cropRatios button", "els => els.map(e => e.textContent.trim())")
+        check("v11 · 비율 칩 4개 — 자유·1:1·3:4·4:3", labels == ["자유", "1:1", "3:4", "4:3"], str(labels))
+        check("v11 · 기본 비율은 자유",
+              "on" in (await page_c.get_attribute('#cropRatios button[data-ratio="free"]', "class")))
+        check("v11 · ↺ 90° 회전 버튼", "90" in (await page_c.inner_text("#cropRotate")),
+              await page_c.inner_text("#cropRotate"))
+        check("v11 · 원본 그대로 · 자르기 적용 버튼",
+              (await page_c.inner_text("#cropOriginal")).strip() == "원본 그대로"
+              and (await page_c.inner_text("#cropApply")).strip() == "자르기 적용")
+        check("v11 · 모서리 핸들 4개", await page_c.locator("#cropHandles [data-h]").count() == 4)
+        check("v11 · 캔버스에 사진이 그려진다", await page_c.evaluate(
+            "() => { const c = document.getElementById('cropCanvas'); return c.width > 200 && c.height > 200; }"))
+        check("v11 · 크롭 박스가 손가락 드래그를 받는다", await page_c.evaluate(
+            "() => getComputedStyle(document.getElementById('cropBox')).touchAction") == "none")
+        check("v11 · 프레임도 touch-action none(스크롤 방지)", await page_c.evaluate(
+            "() => getComputedStyle(document.getElementById('cropFrame')).touchAction") == "none")
+        check("v11 · ✨ 자동 맞춤 버튼", (await page_c.inner_text("#cropAuto")).strip().endswith("자동 맞춤"),
+              await page_c.inner_text("#cropAuto"))
+        b0 = await crop_box(page_c)
+        auto_rect = {"x": b0["x"] / b0["fw"], "y": b0["y"] / b0["fh"],
+                     "w": b0["w"] / b0["fw"], "h": b0["h"] / b0["fh"]}
+        check("v11 · 열자마자 어두운 책상 위 영수증 영역을 자동으로 잡는다",
+              abs(auto_rect["x"] - desk_rect["x"]) < 0.05 and abs(auto_rect["y"] - desk_rect["y"]) < 0.05
+              and abs(auto_rect["w"] - desk_rect["w"]) < 0.07 and abs(auto_rect["h"] - desk_rect["h"]) < 0.07,
+              f'{auto_rect} vs {desk_rect}')
+        check("v11 · 자동 맞춤 박스는 사진 전체보다 작다",
+              auto_rect["w"] < 0.85 and auto_rect["h"] < 0.85, str(auto_rect))
+
+        # 21_v11_crop_modal_390 — 어두운 책상 위 영수증을 자동으로 잡은 390 화면
+        await page_c.wait_for_timeout(260)
+        shot21 = os.path.join(SHOTS, "21_v11_crop_modal_390.png")
+        await page_c.screenshot(path=shot21)
+        check("21_v11_crop_modal_390.png", os.path.getsize(shot21) > 20000, str(os.path.getsize(shot21)))
+        overflow = await page_c.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        check("v11 · 390 가로 넘침 0(크롭)", overflow <= 1, f"{overflow}px")
+
+        # 박스 안쪽 드래그 + 모서리 핸들 드래그
+        await crop_drag(page_c, "#cropBox", 10, 8)
+        b1 = await crop_box(page_c)
+        check("v11 · 박스 안쪽을 끌면 통째로 움직인다",
+              abs(b1["x"] - (b0["x"] + 10)) <= 3 and abs(b1["y"] - (b0["y"] + 8)) <= 3
+              and abs(b1["w"] - b0["w"]) <= 2 and abs(b1["h"] - b0["h"]) <= 2, f"{b0} → {b1}")
+        await crop_drag(page_c, '#cropHandles [data-h="se"]', -70, -110)
+        b2 = await crop_box(page_c)
+        check("v11 · 모서리 핸들로 자를 영역이 줄어든다",
+              b2["w"] < b1["w"] - 40 and b2["h"] < b1["h"] - 60, f"{b1} → {b2}")
+        await page_c.click("#cropAuto")
+        await page_c.wait_for_timeout(320)
+        b3 = await crop_box(page_c)
+        check("v11 · ✨ 자동 맞춤을 누르면 다시 영수증 영역으로",
+              abs(b3["x"] - b0["x"]) <= 3 and abs(b3["y"] - b0["y"]) <= 3
+              and abs(b3["w"] - b0["w"]) <= 3 and abs(b3["h"] - b0["h"]) <= 3, f"{b3} vs {b0}")
+        await crop_drag(page_c, '#cropHandles [data-h="se"]', -70, -110)
+        b2 = await crop_box(page_c)
+        check("v11 · 자를 크기가 px 로 보인다", "px" in (await page_c.inner_text("#cropInfo")),
+              await page_c.inner_text("#cropInfo"))
+        crop_ratio = b2["w"] / b2["h"]
+
+        # 첫 장은 자르기 적용, 두 번째 장은 원본 그대로
+        await page_c.click("#cropApply")
+        await page_c.wait_for_timeout(500)
+        check("v11 · 첫 장 자르면 사진 1장", await page_c.locator(".photo-cell").count() == 1)
+        check("v11 · 다음 사진은 2 / 2 로 이어진다",
+              (await page_c.inner_text("#cropCount")).replace(" ", "") == "2/2",
+              await page_c.inner_text("#cropCount"))
+        src1 = await page_c.evaluate("() => window.__hospital.form.photos[0]")
+        with Image.open(io.BytesIO(base64.b64decode(src1.split(",", 1)[1]))) as im:
+            check("v11 · 자른 사진은 JPEG", im.format == "JPEG", str(im.format))
+            check("v11 · 자른 사진 900px 이하", max(im.size) <= 900, str(im.size))
+            check("v11 · 자른 사진 비율 = 고른 영역 비율", abs(im.size[0] / im.size[1] - crop_ratio) < 0.04,
+                  f"{im.size[0] / im.size[1]:.3f} vs {crop_ratio:.3f}")
+
+        await page_c.click("#cropOriginal")
+        await page_c.wait_for_timeout(500)
+        check("v11 · 원본 그대로면 크롭 없이 붙는다", await page_c.locator(".photo-cell").count() == 2)
+        check("v11 · 크롭 화면 닫힘", await page_c.evaluate("document.getElementById('cropWrap').hidden"))
+        check("v11 · 닫으면 스크롤 잠금은 시트가 이어받는다",
+              "modal-open" in (await page_c.get_attribute("body", "class") or ""))
+        src2 = await page_c.evaluate("() => window.__hospital.form.photos[1]")
+        with Image.open(io.BytesIO(base64.b64decode(src2.split(",", 1)[1]))) as im:
+            check("v11 · 원본 그대로는 사진 비율 그대로(3:4)", abs(im.size[0] / im.size[1] - 3 / 4) < 0.03,
+                  str(im.size))
+            check("v11 · 원본 그대로도 900px 이하", max(im.size) <= 900, str(im.size))
+
+        # 사진을 모두 뺀 뒤 — 비율 칩·회전·취소
+        await page_c.click('.photo-del[data-remove="0"]')
+        await page_c.wait_for_timeout(160)
+        await page_c.click('.photo-del[data-remove="0"]')
+        await page_c.wait_for_timeout(200)
+        await page_c.set_input_files("#photoInput", [plain_path])
+        await page_c.wait_for_selector("#cropWrap:not([hidden])", timeout=12000)
+        await page_c.wait_for_timeout(320)
+        bf = await crop_box(page_c)
+        check("v11 · 감지할 영역이 없으면 기본 사각형으로(사진 전체 살짝 남김)",
+              bf["w"] > bf["fw"] * 0.88 and bf["h"] > bf["fh"] * 0.88
+              and bf["x"] > 0 and bf["y"] > 0, str(bf))
+        check("v11 · 감지 실패해도 바로 손으로 다듬을 수 있다",
+              await page_c.locator("#cropHandles [data-h]").count() == 4)
+        await page_c.click('#cropRatios button[data-ratio="1:1"]')
+        await page_c.wait_for_timeout(200)
+        b = await crop_box(page_c)
+        check("v11 · 1:1 은 정사각형", abs(b["w"] - b["h"]) <= 2, f'{b["w"]:.1f}×{b["h"]:.1f}')
+        check("v11 · 고른 비율 칩이 켜진다",
+              "on" in (await page_c.get_attribute('#cropRatios button[data-ratio="1:1"]', "class")))
+        await page_c.click('#cropRatios button[data-ratio="3:4"]')
+        await page_c.wait_for_timeout(200)
+        b = await crop_box(page_c)
+        check("v11 · 3:4 비율", abs(b["w"] / b["h"] - 0.75) < 0.02, f'{b["w"] / b["h"]:.3f}')
+        await page_c.click('#cropRatios button[data-ratio="4:3"]')
+        await page_c.wait_for_timeout(200)
+        b = await crop_box(page_c)
+        check("v11 · 4:3 비율", abs(b["w"] / b["h"] - 4 / 3) < 0.03, f'{b["w"] / b["h"]:.3f}')
+
+        await page_c.click("#cropRotate")
+        await page_c.wait_for_timeout(320)
+        st_crop = await page_c.evaluate("() => window.__hospital.crop()")
+        check("v11 · ↺ 90° 누르면 90도 돌아간다", st_crop["rot"] == 90, str(st_crop["rot"]))
+        check("v11 · 돌아간 사진은 가로세로가 바뀐다",
+              await page_c.evaluate(
+                  "() => { const c = document.getElementById('cropCanvas');"
+                  " return Math.abs(c.width / c.height - 4 / 3) < 0.02; }"))
+        await page_c.click("#cropRotate")
+        await page_c.wait_for_timeout(200)
+        await page_c.click("#cropRotate")
+        await page_c.wait_for_timeout(200)
+        await page_c.click("#cropRotate")
+        await page_c.wait_for_timeout(260)
+        check("v11 · 네 번 돌면 제자리", (await page_c.evaluate("() => window.__hospital.crop()"))["rot"] == 0)
+
+        await page_c.click("#cropCancel")
+        await page_c.wait_for_timeout(300)
+        check("v11 · 취소하면 사진이 붙지 않는다", await page_c.locator(".photo-cell").count() == 0)
+        check("v11 · 취소하면 크롭 화면이 닫힌다",
+              await page_c.evaluate("document.getElementById('cropWrap').hidden"))
+        check("v11 · 취소해도 시트 스크롤 고정은 유지",
+              "modal-open" in (await page_c.get_attribute("body", "class") or ""))
+        check("v11 · 취소 후 시트는 그대로", await page_c.is_visible("#visitWrap .sheet"))
+        await page_c.click("#visitClose")
+        await page_c.wait_for_timeout(400)
+        check("v11 · 시트를 닫으면 스크롤 잠금 풀림",
+              "modal-open" not in (await page_c.get_attribute("body", "class") or ""),
+              await page_c.get_attribute("body", "class"))
+        await ctx_c.close()
+
+        # ─────────────────────────────────────────────
+        print("\n[22] 오프라인 실행")
         try:
             await page_r.evaluate("navigator.serviceWorker.ready.then(r => !!(r && r.active))")
             await page_r.wait_for_timeout(900)
@@ -2463,7 +2734,7 @@ async def run():
     sock.close()
 
     # ─────────────────────────────────────────────
-    print("\n[22] 외부 전송 · 콘솔 오류")
+    print("\n[23] 외부 전송 · 콘솔 오류")
     check("외부 서버로 보내는 요청 0", len(EXTERNAL) == 0, " | ".join(EXTERNAL[:3]))
     real_errors = [e for e in ERRORS if "favicon" not in e.lower()]
     check("콘솔 오류 0", len(real_errors) == 0, " | ".join(real_errors[:4]))
